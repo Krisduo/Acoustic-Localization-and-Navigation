@@ -1,0 +1,129 @@
+{
+  "status": "PASS_SOFTWARE_ONLY",
+  "schema_columns": 11,
+  "canonical_implementation": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py",
+  "specification": "04_data_and_schemas/01_schemas_and_protocols/README.md",
+  "gen3_entrypoint": "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/events.py",
+  "tests": {
+    "gen4": {
+      "tests": 470,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "seconds": 20.785
+    },
+    "organizer": {
+      "tests": 26,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "seconds": 0.036
+    }
+  },
+  "cli_checks_passed": 10,
+  "qt_built_targets": 4,
+  "qt_generated_sessions": [
+    {
+      "branch": "01_qt_host",
+      "mode": "complete",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "01_qt_host",
+      "mode": "incomplete",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "01_qt_host",
+      "mode": "replay",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "01_qt_host",
+      "mode": "e2",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "01_qt_host",
+      "mode": "e2-exit",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "01_qt_host",
+      "mode": "wave",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "02_siteb_usw3_candidate",
+      "mode": "complete",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "02_siteb_usw3_candidate",
+      "mode": "incomplete",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "02_siteb_usw3_candidate",
+      "mode": "replay",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "02_siteb_usw3_candidate",
+      "mode": "e2",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "02_siteb_usw3_candidate",
+      "mode": "e2-exit",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    },
+    {
+      "branch": "02_siteb_usw3_candidate",
+      "mode": "wave",
+      "p03_events_present": true,
+      "ambiguous_events_filename_absent": true
+    }
+  ],
+  "qt_e2_complete_checks": "PASS for both branches",
+  "qt_e2_exit_checks": "Expected incomplete rejection for both branches",
+  "qt_converter_checks": "Both branches: 6 closed intervals from complete E2; 1 open interval from exit. Explicit simulated addresses/uncertainty, not physical evidence.",
+  "original_source_recheck": {
+    "checked": 50224,
+    "changed": []
+  },
+  "unchanged_phase1_audit": {
+    "checked": 14,
+    "index_sha256": "f3665d0f80713e2aaff837b6d78d156ea2a71d7b2a6571ecde35d1cc50af5f45",
+    "changed": []
+  },
+  "modified_existing_files": 18,
+  "new_interface_files": 7,
+  "frozen_config_sha256": "017f229e03793beec4693190a08e6d90c47dbd5ac213175ddacb88acdba606fe",
+  "migration_manifest_sha256_unchanged": "c6818f28723d5dc7704e7049b984d795d912e8aa6785afd73bfff10b3b9d6559",
+  "migration_verifier_scope": "Historical snapshot intentionally not updated; current active-interface changes are recorded separately here.",
+  "review_fixes": [
+    "Reject missing/structured text instead of coercing to strings",
+    "Reject P03 wall/monotonic elapsed differences beyond 1ms quantization, including forward wall jumps",
+    "Validate explicitly supplied context even for a header-only event table"
+  ],
+  "csv_dialect": "Python csv strict=True; bare quote in unquoted fields is literal and is safely quoted on write, not an extra RFC lexical validator.",
+  "limits": [
+    "PC/device alignment and hardware addresses must be independently established, not inferred or physically certified by this interface",
+    "No event or GT content enters localization/Health algorithms; annotation variants preserve algorithm outputs byte-for-byte",
+    "No missing BLOCK_OFF inference; no event-based clock calibration; no uncertainty-corrected latency estimate",
+    "UI changes not made; manual UI and hardware acceptance not performed",
+    "Firmware, old roots, frozen archives, historical datasets and previous result files remain unchanged"
+  ]
+}

@@ -1,0 +1,349 @@
+实验①：采集身份、快照一致性与 PL 失败传播交付
+日期：2026-12-07
+源码根 M：/home/xyhi/jrj/system/system_mobile_positioning
+交付目录 D：/home/xyhi/Documents/Qoder/2026-12-04/2f5cc53c
+
+一、结论与边界
+
+代码已在 M 中修改完成，拆为两个互不重叠的补丁；此目录没有 Git 仓库，因此没有创建 Git commit。
+A：experiment1_stage_A_ps.patch，35 个文件，190715 字节。
+B：experiment1_stage_B_pl.patch，4 个文件，35866 字节。
+A、B 各有同名阶段 manifest.json，逐文件记录 SHA-256。B 实施后 A 的全部哈希保持不变。
+已在原始文件临时副本上实际应用并逐字节核对 A、B，以及 A+B 顺序应用后的全部39个文件。
+原始备份保留在 D/experiment1_before。
+
+保持不变：30帧 IMU 滑窗图优化、固定声学缩放100、原有布尔准入、UWB原门控、声速/峰检测/水平投影数学，以及 LoRa/Gateway/Qt 的帧布局。未加入任何 Health 打分、软降权、隔离或恢复状态机。
+刻意变更：STOP 从会量化为0的数值改成原始Q12整数1；PL不再把数值失败或跑满迭代当有效坐标；main增加与日志开关无关的100ms最小求解尝试间隔，避免失败热循环；原始ToF上传改为单调200ms节奏并一次性消费。
+未实施可选高度配置，Z_TAG仍为0，只记录该值。
+
+已执行：46项日志/采集回归通过；11项PS场景在O0和O2+UBSan下共22项通过；9项RTL状态仿真通过；真实BSP头下26个Node C文件的主机语法检查通过。
+未执行：ARM目标编译/汇编/ELF链接、Vivado综合/实现/时序收敛、bitstream生成/烧写、真实UART采集、板级数值精度和负载验收。没有操作Flash或真实串口。
+新PS配旧PL的设计行为是继续采集并显式返回PL_STATUS_UNSUPPORTED，不发送有效定位坐标；不能据此声称旧PL结果可信或已经板测可运行。
+
+二、协议核验及通道选择
+
+PS UART0：0xe0000000，115200/8N1，原LoRa通道，不插入EXL1。
+PS UART1：0xe0001000，115200/8N1，BSP stdout/debug，供本次PC直连采集。
+工程所配UART1为MIO48 TX、MIO49 RX，相关IO电平为1.8V；接线前必须核对实际板卡原理图、连接器和电平转换，不直接假设普通3.3V/5V USB串口可接。共地、TX/RX交叉；不要向板卡误接供电线。
+PL UART0/1已有IMU/UWB CSV及USW2用途，本次不复用。
+SD未启用；未发现可直接授权使用的持久Flash区，故不猜写入地址。
+
+原LoRa应用头5B，无通用长度/CRC；RawTof为8B、Coord为13B、ServiceGroup为64B。
+Gateway/Qt按消息类型固定长度解析，本次保持 protocol.h、lora_send.c 和两端解析器不变。
+核验入口：
+  /home/xyhi/jrj/system/host_app/TimeSlotSystem/TIMESLOTSYSTEM/src/UplinkFrameDecoder.cpp:6
+  /home/xyhi/jrj/system/host_app/slot_system_ui/GatewayBridge.cpp:120
+USW2仍为version2、56B头及原长度/CRC，boot/meas/timestamp仍在原offset12/16/20，不改变布局。
+因此Gateway/Qt无需同步改动。EXL1是独立UART1协议，其接收方是本次tools/exp_capture.py，不是新增LoRa msgtype。
+
+应用提供outbyte强符号，将原stdout文本封装为TEXT，和日志同队列发送；不允许另一路裸文本交织。
+部署时仍须核验最终ELF符号与板上字节流，确认BSP确实调用本应用outbyte，且无直接写UART1 FIFO的其他输出路径。
+
+三、分阶段Diff清单
+
+阶段A：PS及采集器，未依赖新增PL端口的C接口。
+  vitis/Node/inc/exp_irq.h（新增）：保存并恢复原IRQ状态，避免ISR内读取时间后错误开IRQ。
+  vitis/Node/inc/exp_log.h、src/exp_log.c（新增）：身份握手、EXL1编码、64KiB非阻塞队列、日志开关及诊断。
+  src/axi_timer.c:230：timestamp getter使用上述IRQ保存恢复。
+  inc/sound_speed.h、src/sound_speed.c:87：槽位严格唯一映射；非法/未匹配/重复均返回0，绝不回退首站。
+  inc/bs_group.h、src/bs_group.c:115：每次实际应用配置时检测重复slot并累计；同次配置同一slot只计一次。
+  inc/us_locator.h、src/us_locator.c:100：记录全部处理结果，区分tof_valid与hdist_valid，保存每站最新原始身份及reported_flag。
+  src/bram.c:17：ISR锁定slot、原始boot/meas/time和映射地址；过载不把新PCM贴到旧身份，产生BRAM_OVERRUN诊断。
+  src/wave_stream.c、src/join_fsm.c：身份使用PC分配boot；删除入网成功后的重复初始化，不再用授时时间生成boot。
+  inc/img_opt.h、src/img_opt.c:197：显式求解返回原因、完整窗口原子快照、逐条USED_REF、旧PL版本拒绝、STOP原始值1。
+  src/imu_csv.c：保留IMU源时间f[0]，与PS接收单调时间分别传入。
+  src/main.c:104：wave_stream身份初始化先于BRAM IRQ；主循环服务日志。
+  src/main.c:255：每次submit后记录POS；只有valid结果进入原LoRa坐标包。
+  src/main.c:321：单调200ms消费最新ToF；保存的bs_addr不随服务组变化重新贴标签。
+  tools/exp_capture.py（新增）：PC持久分配身份、原始流保存、CSV解码和逐solve引用完整性检查。
+  tests：生产C/MMIO mock、真实logger编码、PC解码及配置重复检查；完整文件表见A manifest。
+
+阶段B：只改以下生产RTL，并新增两个独立回归文件。
+  vivado/vivado.srcs/sources_1/imports/rtl/img_opt_core.v
+  vivado/vivado.srcs/sources_1/imports/rtl/img_opt_top.v
+  tests/test_exp_pl_status.v
+  tests/run_exp_pl_tests.py
+core在busy且sv有效、solver_ok为0时锁存any_solver_fail，后续成功不能清除；reset或实际接受的START清除。
+converged只认严格提前达到STOP；达到max_iter的最后一轮即使满足阈值也归NOT_CONVERGED。
+est_valid仅在无任何solver失败且converged时成立，并保持到下一次accepted START。
+iter_used在完成时锁存；legacy iter_count保留。
+top收到START命令即清旧DONE和旧状态，早于窗口loader结束；完成时锁存完整状态和原坐标。
+顶层外部AXI端口、寄存器地址不变，无需新增BD接口。
+Hessian、mat2x2、sqrt文件与备份字节一致；core的运算、原退出条件和历史估计更新路径未变。
+
+应用方法：M当前已经包含全部改动，不要在M上再次套补丁。
+仅在另一份与原始版本一致的副本内，以该副本system_mobile_positioning为当前目录，分别执行：
+  patch --dry-run -p1 -i <D>/experiment1_stage_A_ps.patch
+  patch -p1 -i <D>/experiment1_stage_A_ps.patch
+  patch --dry-run -p1 -i <D>/experiment1_stage_B_pl.patch
+  patch -p1 -i <D>/experiment1_stage_B_pl.patch
+其中<D>替换为交付目录实际路径。先单独构建/验收A，再重新综合、部署B并验收。
+本次未改Vitis生成的构建配置；构建时确认新增exp_log.c确实被工程源文件收集。
+
+四、身份、缓存与快照语义
+
+1. boot_id初始为0，只有PC持久计数分配后才变为非零；本次不写Flash。
+   EXP_BOOT <十进制非零uint32>\n：第一次接受，相同ID可重发ACK，不允许运行中更换为不同ID。
+   拒绝负号、溢出、尾垃圾、内嵌NUL、非ASCII和过长命令；支持LF及CRLF。
+   boot0数据永久标记不可验收，不因后来收到ACK而追认。
+   初始化重入、授时、重新入网、优化器enable/reset均不能把本次启动身份或测量序号归零。
+2. meas_id在BRAM完成ISR处分配；非零boot内以(boot_id,meas_id)识别测量。
+   USED_REF同时保存求解头boot和原measurement_boot_id，不从后来的求解头给旧测量补身份。
+   过载未进行ToF解算的新ISR测量可能只表现为ID缺口，而非每个都有MEAS；旧pending会给BRAM_OVERRUN。
+3. 每站最新缓存含boot_id、meas_id、rx_ts_us、bs_addr、tof_ms、dxy_m、tof_valid、hdist_valid、reported_flag。
+   每份缓存最多消费一次；reported表示一次上传尝试，不表示LoRa收到ACK。
+   后续无峰会覆盖最新缓存，防止旧ToF反复上传；无峰不清除滑窗里的旧观测，保持原算法行为。
+   最新值缓存不是逐测量上传队列，连续新测量可在消费前覆盖上一份；每次已处理测量仍有MEAS日志。
+4. img_opt_submit_ex在保存IRQ状态的临界区拷贝整个30帧及全部测量ID、rev、frame_idx、enable。
+   solve_ts_us在同一临界区内采样；has_anchor、计数、AXI声学值/valid/relative-time和USED_REF全部由该副本产生。
+   snapshot为静态存储，避免把大对象压入原8KiB栈；submit仍要求原来的单主循环串行调用。
+   IRQ恢复后新IMU可覆盖live环，但不改当前副本；完成仅消费snapshot.rev，不吞掉ISR期间产生的新rev。
+5. 原准入仍是窗口内存在任意有效US/UWB；没有加入几何冗余、Health或额外残差门限。
+   固定health=1、scale=100、state=ACTIVE、reject=NONE只是日志口径，不表示实现了Health。
+
+时间字段不能混用：
+  isr_ts_us：BRAM完成ISR记录的PS单调时刻。
+  proc_ts_us：us_locator处理结束时的PS单调时刻；过载为产生诊断时刻。
+  us_ts_us：calculate_distance返回后、调用us_locator前采样的PS单调时刻，保留既有算法注入时间，并非ISR时刻，也不是整个ToF计算的起点。
+  imu_ts_us：PS收到IMU帧的单调时刻。
+  imu_source_ts_s：原IMU CSV的源时间f[0]，float秒，绝不替换成PS时钟。
+  solve_ts_us：捕获窗口时的PS单调时刻，不是PL完成时刻。
+  pos_ts_us：main拿到submit返回后记录的PS单调时刻。
+  rel_q12：原算法相对前一IMU帧计算并clamp的秒值Q12；窗口首帧仍使用0.02秒。原始时间另存，不以相对值替代。
+
+五、PL状态ABI与PS失败原因
+
+REG_CTRL=0x000：START bit0、DONE bit1、BUSY bit2的位置不变。
+REG_STATUS=0x004：
+  [31:24] 0xA1，当前状态ABI版本标识。
+  [23:16] iter_used，实际迭代数。
+  [15:11] 0。
+  [10] converged。
+  [9] any_solver_fail。
+  [8] est_valid。
+  [7:0] 原legacy iter_count。
+REG_EST_X/Y仍为0x090/0x094，24位有符号坐标扩展成32位，PS除以4096。
+reset/新START后的STATUS为0xA1000000，不能仅看版本就判成功。
+PL数值失败与不收敛时DONE仍表示本次计算结束，不表示定位有效。
+PS若上次DONE为1，先等待清低再等新DONE；共用3000000次轮询预算，不把它宣称为固定毫秒超时。
+超时不读取旧坐标冒充本次结果；POS无效，坐标可为NaN。已完成但失败的诊断坐标可能仍是有限值，必须看output_valid。
+
+SOLVE reason_code（u8）：
+  0 OPT_OK
+  1 OPT_FAIL_DISABLED
+  2 OPT_FAIL_EMPTY_WIN
+  3 OPT_FAIL_NO_NEW_REV
+  4 OPT_FAIL_NO_ANCHOR
+  5 OPT_FAIL_PL_TIMEOUT
+  6 OPT_FAIL_PL_NUMERICAL
+  7 OPT_FAIL_NOT_CONVERGED
+  8 OPT_FAIL_PL_STATUS_UNSUPPORTED
+每个submit出口恰好记录一次SOLVE；未真正提交的1/2/3/4没有USED_REF。
+真正提交的0/5/6/7/8，即使失败，也记录已写入AXI的全部有效声学引用。
+当前main没有预测坐标计算链，因此只输出VALID_ABS或INVALID，不伪造PREDICTED_ONLY。
+
+STOP：REG_STOP=0x040直接写1，即1/4096=0.000244140625 m²的名义平方步长阈值；名义平方根1/64=0.015625m。
+这不是保持原1e-8阈值不变，而是修复其在Q12中被量化为0的问题。比较仍为严格小于，定点截断/累加会影响实际边界；名义距离不能当实际精度保证。
+其他常量仍为window30、maxiter10、velocity5、US100、UWB20、LM0.05、maxstep0.35、pivot原始值1。
+
+六、EXL1字节协议及CSV schema
+
+全部小端LE，无C结构体填充；float是IEEE754 binary32。未知/不可计算浮点用NaN，离线分析必须同时检查有效位与状态。
+头16B，Python struct格式 <4sBBHII：
+  offset0  magic[4] = ASCII EXL1
+  offset4  version u8 = 1
+  offset5  type u8
+  offset6  payload_len u16
+  offset8  record_seq u32，从1开始，队列丢新也消耗序号
+  offset12 boot_id u32
+随后payload_len字节；尾4B为u32 CRC32(header+payload)。总长payload_len+20，最大payload256。
+CRC使用IEEE多项式0xedb88320、初值及末异或0xffffffff，对应zlib.crc32。
+
+CSV公共前缀：record_seq,boot_id,identity_valid。
+除下列特殊说明外identity_valid表示帧头boot非零；USED_REF还要求原measurement_boot_id非零。
+它只表示非零身份，不证明计数器未回滚、设备来源可信或定位精度合格。
+下列字段依次紧随公共前缀，顺序与二进制payload一致。
+
+Type1 MEAS，payload51B，总71B；meas.csv。
+  struct <IIBHbQQfffffBBB
+  record_boot_id:u32, meas_id:u32, slot_id:u8, bs_addr:u16, bs_idx:i8,
+  isr_ts_us:u64, proc_ts_us:u64,
+  tof_ms:f32, sound_speed_mps:f32, d3d_m:f32, dxy_m:f32, z_tag_m:f32,
+  status_code:u8, tof_valid:u8, hdist_valid:u8
+  record_boot_id必须等于帧头boot；bs_idx为0..3，未知为-1；无唯一映射bs_addr为0。
+  status_code：0 OK，1 NO_PEAK，2 INVALID_SLOT_MAP，3 UNKNOWN_BS，
+               4 HDIST_INVALID，5 OPT_DISABLED，6 BRAM_OVERRUN。
+  非法映射优先报告INVALID_SLOT_MAP；tof_valid仍独立反映原始ToF是否有限且>0。
+  d3d_m=sound_speed_mps*tof_ms/1000；dxy使用原高度投影；hdist_valid保留原dxy>0判定。
+
+Type2 SOLVE，payload32B，总52B；solve.csv。
+  struct <IQIBHHBBBII
+  solve_id:u32, solve_ts_us:u64, win_rev:u32, win_imu_count:u8,
+  win_us_valid_cnt:u16, win_uwb_valid_cnt:u16, active_us_mask:u8,
+  success:u8, reason_code:u8, pl_status_raw:u32, config_ver:u32
+  win_imu_count为当前副本帧数，最多30；US/UWB计数逐帧逐站累计，最多各120。
+  active_us_mask为副本中各声学站有效位的并集，不是Health状态；success为可信输出有效位。
+  reason枚举见第五节；pl_status_raw保留未经解释的完整硬件状态。
+
+Type3 USED_REF，payload72B，总92B；usedrefs.csv。
+  struct <IHHIBBIIfQQQfiiffBB
+  solve_id:u32, ref_index:u16, ref_count:u16, frame_idx:u32,
+  window_idx:u8, bs_idx:u8, measurement_boot_id:u32, meas_id:u32,
+  dxy_m:f32, us_ts_us:u64, isr_ts_us:u64, imu_ts_us:u64,
+  imu_source_ts_s:f32, dxy_q12:i32, rel_q12:i32,
+  health:f32, scale:f32, state:u8, reject:u8
+  每个已提交副本的usv项一条；ref_index从0开始，ref_count为该solve的总US有效项数。
+  frame_idx为原窗口计数（优化器reset后可重新计数）；window_idx为本次提交顺序0..29。
+  关联测量用(measurement_boot_id,meas_id)，关联求解用(头boot_id,solve_id)，两种boot不要混用。
+  dxy_q12、rel_q12是实际Xil_Out32使用的相同整数位值，不是PC重新计算出来的值。
+  PL仍只取原寄存器低24位；此字段不宣称修复了超范围截断。
+  固定health=1.0、scale=100.0、state=0 ACTIVE、reject=0 NONE。
+
+Type4 POS，payload22B，总42B；pos.csv。
+  struct <IQffBB
+  solve_id:u32, pos_ts_us:u64, x_m:f32, y_m:f32,
+  output_valid:u8, output_type:u8
+  output_type：0 VALID_ABS，1 PREDICTED_ONLY（当前不产生），2 INVALID。
+  每次main收到submit结果后记录，包括失败；无效记录绝不能因为坐标非NaN就当有效。
+
+Type5 STATUS，payload60B，总80B；保留于raw.bin，统计摘要写statistics.json。
+  struct <QIIIIIIBBHIfifHHI
+  uptime_us:u64, dropcount:u32, highwater:u32, queuebytes:u32,
+  invalidmap:u32, unmatched:u32, duplicatemap:u32,
+  enable:u8, bootready:u8, node_addr:u16,
+  config_ver:u32, sUS:f32, stopQ12:i32, Ztag:f32, window:u16, maxiter:u16,
+  config_duplicate_count:u32
+  invalidmap/unmatched/duplicatemap统计被拒槽位映射，config_duplicate_count统计配置级重复槽事件，两者不是同一计数。
+  dropcount累计日志队列丢新，饱和于UINT32_MAX；highwater为累计峰值字节数；queuebytes为生成该STATUS时已排队字节数，不包含它自身。
+  STATUS约每秒一次，关闭业务日志仍发。
+
+Type6 TEXT，可变文本payload，正常1..128B，总payload+20B。
+  stdout按换行、128B或poll短尾封包；保存原始字节，不另建text.csv。
+
+Type7 HELLO，payload32B，总52B。
+  struct <HQBBIfifHH
+  node_addr:u16, uptime_us:u64, bootready:u8, enable:u8,
+  config_ver:u32, sUS:f32, stopQ12:i32, Ztag:f32, window:u16, maxiter:u16
+  boot未分配时约每秒发送；PC据此申请持久ID。
+
+Type8 BOOT_ACK，payload4B，总24B。
+  struct <I
+  accepted_boot_id:u32，必须非零且等于帧头boot。
+
+HELLO/STATUS配置块均为 <IfifHH，20B：
+  config_ver=0x00010001，sUS=100.0，stopQ12=1，Ztag=0.0，window=30，maxiter=10。
+这是本实验构建约定值，不是读取任意运行时setter的动态快照，也不是每次服务组更新的版本。
+本交付schema version1首次定稿为USED_REF72B/STATUS60B；前期草稿68B/56B会被解码器拒绝，不能混用旧采集脚本。
+
+七、日志开关、队列与带宽
+
+编译默认EXP_LOG_DEFAULT_ENABLE=1；运行时g_exp_log_enable控制新业务日志。
+  EXP_LOG 0\n：停止新增MEAS/SOLVE/USED_REF/POS/TEXT，丢弃未成帧文本；不改测量、窗口、AXI、定位计算或最新缓存消费。
+  EXP_LOG 1\n：恢复业务日志。
+关闭时握手、STATUS和原队列排空继续；不是UART完全静默，也不是清空已有队列。
+所有日志入队为完整帧原子发布，空间不足整条丢新，不阻塞等待UART。
+64KiB队列；poll每次最多处理32B接收和64B发送，检查FIFO，不使用阻塞SendByte；发送逐字节恢复IRQ。
+CRC计算/入队和窗口复制仍有IRQ临界区，开关会改变CPU和IRQ延迟负载，需要实际测量；“不改主算法”不等于“物理时序完全无影响”。
+
+115200/8N1理论上限：115200/10=11520 B/s，不含主循环服务不足等额外限制。
+R=71*f_meas + 52*f_solve + 92*f_solve*N_ref_avg + 42*f_pos + 80*f_status + TEXT及握手开销。
+示例假设：全部声学站合计4Hz、IMU50Hz，30帧约0.6s窗口、平均约2.4声学引用/solve，solve/pos最多10Hz。
+  MEAS 284 B/s；SOLVE 520 B/s；USED_REF 2208 B/s；POS 420 B/s；STATUS 80 B/s。
+  合计约3512 B/s（3.43KiB/s），不含TEXT，理论可行但必须板测drop=0。
+  “4Hz”是总测量率，不是每站4Hz；实际引用数受覆盖、准入、停发和IMU率影响。
+极端满窗120个US引用、10次solve/s：仅引用110400 B/s；加上述其他记录约111704 B/s，远超11520 B/s。
+  64KiB按该差额约0.65s即满，不能用环缓冲解决持续超带宽；理论需要大于1.12Mbit/s且还要余量。
+  本次没有偷偷省略引用、降低算法频率或修改波特率来掩盖这一限制。若板测超限，应先单独决定更高吞吐通道/经验证波特率，再开展完整采集。
+  poll每次64B意味着接近线速需约180次有效服务/s；阻塞求解、LoRa等待和stdout均可能削弱实际吞吐。
+
+八、PC采集操作与验收解释
+
+采集器：M/tools/exp_capture.py。离线仅Python标准库；实时还需操作者在采集环境中准备pyserial，本次未安装。
+使用Linux/POSIX flock；输出目录必须完全不存在，防止覆盖以前的采集。
+以下是模板命令，不是已执行的真实设备操作；端口、持久目录和输出名须替换。
+
+  cd /home/xyhi/jrj/system/system_mobile_positioning
+  python3 tools/exp_capture.py --port <UART1_DEVICE> --baud 115200 \
+    --counter <PERSISTENT_DIR>/boot-counter --output <NEW_CAPTURE_DIR> --log 1
+
+  python3 tools/exp_capture.py --decode <CAPTURE_DIR>/raw.bin \
+    --output <NEW_DECODE_DIR>
+
+输出：raw.bin、meas.csv、solve.csv、usedrefs.csv、pos.csv、statistics.json。
+原始字节先于解码写入；Ctrl-C正常关闭后完成CSV关联验收。崩溃/磁盘故障不保证末尾已持久化，须检查截断与边界。
+HELLO/ACK/TEXT/STATUS保留在raw，statistics含计数、最后STATUS及配置摘要，并非完整逐条STATUS CSV。
+PC计数器以独立锁文件flock，临时文件写入/fsync、原子replace、父目录fsync后才发新ID；故障可留下跳号，不回收ID。
+必须长期保存同一个计数文件，禁止删除、回滚、复制旧备份重新分配；跨PC必须共用可靠分配空间与锁域，不能各自从1起步。
+计数损坏、uint32耗尽均报错，不回绕。PC不要求Flash，也不能识别操作者回滚过的计数文件。
+
+统计与验收：
+  解码检查magic/version/长度/CRC、schema、序号缺口/重复/同boot倒序、EOF截断及boot一致性。
+  使用磁盘SQLite临时索引，MEAS按(boot,meas_id)，SOLVE/POS/REF按(头boot,solve_id)关联，不要求到达顺序。
+  实际提交的solve要求引用数=win_us_valid_cnt，ref_index连续覆盖、ref_count一致，测量可唯一回查。
+  检查测量状态及有效位、bs_idx、dxy绝对误差<=1e-5m、ISR时间相等、us_ts处于ISR..处理结束区间、测量处理/IMU接收不晚于solve、POS不早于solve。
+  检查重复或缺失SOLVE/POS/REF、孤儿记录、原measurement_boot为0；统计非零boot内的MEAS ID内部缺口。
+  UART错误、序号丢失、设备dropcount>0或MEAS ID缺口使整段acceptance.accepted=false；不能把完整的若干solve冒充整段无损。
+  accepted_solves仅指CSV完整且来源可核对，不等于求解成功；完整的PL失败或早返回记录也可被计入。
+  单个accepted_solves不定位整段中未能归属的传输损失；应同时查看transport_errors。
+  工具不是精度评估器，也不独立重算Hessian、数值结果、全部Q12值或完整UWB输入。
+  identity_valid不是身份认证，accepted也不证明计数器未回滚。
+  boot0启动记录或其窗口引用会使整段accepted=false，后续完整非零身份solve仍单独计数；不可删除原始证据后宣称全程合格。
+  刻意关闭业务日志也可能产生MEAS ID缺口，必须记录开关实验边界，不能全都解释成物理串口丢字节。
+  scope=observed_records_only；pending.device_queue_drained/capture_start_complete/capture_end_complete均为未知。
+  最后STATUS的queuebytes是过去的快照，不构成最终队列排空证明。日志开始前/结束后丢失不能靠现有协议自证不存在。
+
+九、复现测试与结果
+
+在M中：
+  python3 -m unittest discover -s tests -p 'test_exp_*.py' -v
+  python3 tests/run_exp_ps_tests.py
+
+本机RTL工具仅下载并解包在工作目录，没有安装系统包：
+  T=/home/xyhi/Documents/Qoder/2026-12-04/2f5cc53c/rtl_test_tools/usr
+  python3 tests/run_exp_pl_tests.py --iverilog "$T/bin/iverilog" \
+    --ivl-dir "$T/lib/x86_64-linux-gnu/ivl" --vvp "$T/bin/vvp"
+有正常PATH安装的Icarus时可直接运行python3 tests/run_exp_pl_tests.py。
+
+结果记录在D：
+  experiment1_capture_regression.log：46/46，含真实C/Python逐字段编码、CRC分片、整帧丢新、boot握手、counter并发/fsync失败、引用闭合、MEAS ID缺口和配置级重复检测。
+  experiment1_ps_regression.log：22/22，六份生产C及从main原文提取的最新ToF循环；覆盖错误原因、旧DONE、超时、snapshot覆盖竞争、身份生命周期、ON/OFF MMIO一致。
+  experiment1_pl_regression.log：9/9，实际生产RTL及数学依赖；natural_smoke为无强制单节点零残差，其他含状态/故障层级注入、严格收敛边界、AXI字段和重启。
+  ps_bsp_syntax.log：26份生产C使用实际BSP头，主机gcc -fsyntax-only退出0，51条警告（包括已有宏重定义）。不等于ARM目标编译或链接成功。
+
+PS覆盖率口径：img_opt.c分支执行100%，分支至少一次取到85.90%；不是所有分支双向100%，更不是硬件时序覆盖。
+RTL编译有75条warning，包含原隐式wire/声明顺序、timescale、数组敏感性提示及hessian_builder原有常量位宽警告；未为消除警告而改数学。
+初次RTL用例入口触发Icarus字符串运行时断言，改测试case名为打包字符寄存器后全部运行通过，生产算法未为测试绕行。
+PS runner显示iverilog不在PATH不代表RTL没测，RTL单独使用上面显式工具路径。
+
+十、板级验收清单（全部待执行，不打已完成勾）
+
+[ ] 构建与链路：实际Vitis ARM编译/链接，确认新增源纳入、outbyte唯一有效覆盖、map文件栈/堆/静态RAM余量；确认UART1 1.8V电平适配及115200/8N1，启动流不混裸文本。
+[ ] A独立部署：不更新旧bitstream先确认启动及采集可运行；旧状态版只能得到UNSUPPORTED和无效POS，不得出现可信坐标上报。
+[ ] B部署：Vivado综合/实现/时序和资源检查后更新bitstream，核对STATUS高字节A1、reset值、DONE原位；记录实际ELF/bitstream版本及校验和。
+[ ] 启动身份：冷启动、重新入网、重新授时、优化器enable/reset、日志OFF/ON分别执行；boot只在冷启动后由PC分配，meas_id不因后四项归零；跨冷启动不重号。
+[ ] boot0：握手前测量及其握手后窗口引用保留原boot0，不能追认；非零身份采集必须可逐条回查。
+[ ] 槽位映射：正常唯一、slot>=4、无匹配、两个相同slot、同地址重复、配置含非法255分别覆盖；失败地址0、bs_idx=-1，不回退首站；即使不发测量也能见配置重复计数。
+[ ] 停发/恢复：停止某声学站后，不得把旧ToF按200ms反复当新样本上传；恢复后新ID最多消费一次；核对reported是发送尝试而非无线ACK。
+[ ] ToF/水平距离：无峰、原始ToF有效但斜距不足以投影、正常投影、优化器关闭分别覆盖，tof_valid/hdist_valid/status不混用，原ToF可独立记录。
+[ ] 时间：对照ISR、ToF返回后注入时刻、处理结束、IMU源时间、PS接收时间及solve/POS；改变授时不得替换单调时间；检查时间单位和先后关系。
+[ ] 快照压力：高频IMU在AXI写期间覆盖live环；当前USED_REF仍等于当前AXI写值及原meas_id，下一次提交能看到新rev；测量/求解引用数与日志完全闭合。
+[ ] PL失败：首/中/末次solver失败后再成功，sticky不消失；下一accepted START/reset才清除；提前收敛有效，跑满或最后一轮才达阈值无效；超时不复用旧DONE/坐标。
+[ ] 数值回归：在本来可解的静态/动态输入上对比原模型轨迹和定点输出，区分STOP改变及失败过滤的影响；状态仿真不代替这一项。
+[ ] ON/OFF负载：同一输入比较窗口/AXI准入和求解调度，测IRQ屏蔽时长、采样ISR延迟、IMU/BRAM吞吐、主循环poll服务频次；不要求两次墙钟轨迹逐位相同，但不能隐藏性能回归。
+[ ] 过载：人为增加UART输出/停读PC以触发丢新；确认dropcount/highwater、CRC/seq gaps、MEAS ID gaps均可观察，不出现半帧或身份串接，capture不可误判整段合格。
+[ ] 正常实验负载：长时间dropcount=0、无CRC/schema/序号/MEAS内部缺口、highwater有余量；逐solve引用闭合且POS配对。保留启动和关闭边界证据，不只截选正常片段。
+[ ] 采集结束：先停止实验输入并观察仍在产生的窗口/求解日志，继续接收足够时间排空；检查最后STATUS、无截断和引用闭合；现有工具仍不能单独证明头尾完全无损。
+[ ] 通信回归：LoRa RawTof/Coord/ServiceGroup长度与字节布局、Gateway/Qt解析、USW2 version2/56B头及CRC保持兼容；确认只对有效POS发送原坐标包。
+
+十一、保留的已知限制
+
+- 有限UART带宽和主循环排空能力是硬限制，64KiB队列不是全负载无损保证。
+- 单bank BRAM可能在下一完成IRQ出现之前已被硬件新采样覆盖；仅靠ISR代数不能完全证明读期间PCM一致，须结合板级写入窗口验证。
+- 本次保留core原历史估计更新路径；失败结果不再对外标有效，但未改为回滚历史或重新设计初值，避免越界改变数学/时序。
+- 超时后PL仍忙、PS又提交的恢复调度问题不在本次扩展协议范围；应单独验收，必要时停止实验，而非认为收到TIMEOUT即可安全继续。
+- 既有float到Q12超范围、非有限声速输入、低24位截断和定点溢出风险没有通过改准入或改数学解决；UBSan覆盖测试样例不证明所有输入安全。
+- 配置日志块是固定实验构建值；若另行调用权重setter/更改高度或服务组，须另行保存实验配置，不能把当前config_ver当动态配置追踪。
+- USED_REF当前枚举声学输入，不是完整IMU/UWB数值重放文件；不宣称可由CSV独立精确复算整个PL优化过程。
+- 32位ID长期回绕未扩展；本实验假设单次运行不跨回绕，MEAS缺口统计也按此范围定义。
+- 槽位拒绝计数和STATUS是运行中诊断快照，不能替代逐事件原始采样证据；计数的更新/输出可能晚于对应ISR。
+- 现有验收器是传输与来源完整性检查，不是定位成功率/精度评估；成功率必须按reason和output_valid另算，精度需要独立真值。

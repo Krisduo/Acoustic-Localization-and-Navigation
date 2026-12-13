@@ -1,0 +1,17 @@
+# No text/eol rules: preserve bytes; Git core.autocrlf is disabled locally.
+*.png -diff
+*.jpg -diff
+*.jpeg -diff
+*.gif -diff
+*.pdf -diff
+*.pptx -diff
+*.xlsx -diff
+*.zip -diff
+*.gz -diff
+*.7z -diff
+*.bin -diff
+*.pcm -diff
+*.wav -diff
+*.bit -diff
+*.elf -diff
+*.xsa -diff

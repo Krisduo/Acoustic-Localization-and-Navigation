@@ -1,0 +1,2 @@
+"session_id","run_id","timestamp_monotonic_ns","timestamp_wall_iso8601","node_addr","position_x_m","position_y_m","position_z_m","timestamp_source"
+"a05bb48d-35a5-420e-af98-14cfcb18fcfc","9074eb08-e6bf-4de2-a4d7-f97c17842096","1630914639045359","2026-10-21T09:27:27.880Z","258","1.25","-2.5","0.75","host_callback"

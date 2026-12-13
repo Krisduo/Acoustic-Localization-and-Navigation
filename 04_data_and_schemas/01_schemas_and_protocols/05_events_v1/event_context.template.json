@@ -1,0 +1,15 @@
+{
+  "session_id": "",
+  "round_id": "",
+  "timestamp_origin_pc_us": null,
+  "timestamp_origin_us": null,
+  "boot_id": null,
+  "anchor_addresses": {
+    "BS1": null,
+    "BS2": null,
+    "BS3": null,
+    "BS4": null
+  },
+  "alignment_source": "",
+  "alignment_uncert_ms": null
+}

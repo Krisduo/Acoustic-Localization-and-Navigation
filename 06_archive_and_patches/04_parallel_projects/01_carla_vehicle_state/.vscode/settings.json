@@ -1,0 +1,14 @@
+{
+    // 始终使用当前 CARLA 项目自带的 Python 3.12 虚拟环境。
+    // ${workspaceFolder} 会自动解析为 carla_vehicle_state_project 的绝对路径。
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+
+    // 新建 VS Code 终端时自动激活上述虚拟环境。
+    "python.terminal.activateEnvironment": true,
+
+    // 显式告诉 Pylance CARLA 二进制扩展所在的位置。
+    // 这可以避免 Pylance 仍沿用旧工作区解释器缓存时报告 reportMissingImports。
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/.venv/lib/python3.12/site-packages"
+    ]
+}

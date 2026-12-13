@@ -1,0 +1,3 @@
+# 02_upper_host_pc/04_exp1_serial_capture
+
+G3 ACTIVE开发入口：唯一原件为01_lower_firmware_ps_pl/01_active_mobile_positioning/tools/exp_capture.py；PC采集及离线EXL1解码，不启动真实串口。

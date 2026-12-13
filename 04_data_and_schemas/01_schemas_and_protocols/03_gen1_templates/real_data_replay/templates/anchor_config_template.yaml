@@ -1,0 +1,54 @@
+# Anchor configuration template for acoustic replay.
+# 坐标必须是声学中心，不是支架角点、外壳边缘或安装孔。
+coordinate_frame: total_station_local
+unit: m
+tag_height_m: 1.20
+prism_to_tag_offset:
+  dx: 0.000   # prism -> acoustic tag center, body x, meter
+  dy: 0.000   # prism -> acoustic tag center, body y, meter
+  dz: 0.000   # prism -> acoustic tag center, meter
+anchors:
+  - id: 0
+    name: anchor_0
+    x: 0.000
+    y: 0.000
+    z: 1.200
+    anchor_type: ring9
+    acoustic_center_note: center of ring9 transducer/mic board
+    measurement_method: total_station
+    measured_by: your_name
+    measured_time: 2026-07-xxT10:00:00
+    uncertainty_m: 0.005
+  - id: 1
+    name: anchor_1
+    x: 30.000
+    y: 0.000
+    z: 1.200
+    anchor_type: ring9
+    acoustic_center_note: center of ring9 transducer/mic board
+    measurement_method: total_station
+    measured_by: your_name
+    measured_time: 2026-07-xxT10:00:00
+    uncertainty_m: 0.005
+  - id: 2
+    name: anchor_2
+    x: 30.000
+    y: 20.000
+    z: 1.200
+    anchor_type: ring9
+    acoustic_center_note: center of ring9 transducer/mic board
+    measurement_method: total_station
+    measured_by: your_name
+    measured_time: 2026-07-xxT10:00:00
+    uncertainty_m: 0.005
+  - id: 3
+    name: anchor_3
+    x: 0.000
+    y: 20.000
+    z: 1.200
+    anchor_type: ring9
+    acoustic_center_note: center of ring9 transducer/mic board
+    measurement_method: total_station
+    measured_by: your_name
+    measured_time: 2026-07-xxT10:00:00
+    uncertainty_m: 0.005

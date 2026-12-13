@@ -1,0 +1,3189 @@
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/E2Control.h
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/E2Control.h
+@@ -3,10 +3,29 @@
+ 
+ #include <QObject>
+ #include <QString>
++#include "../../StandardEventLog.h"
+ 
+ class E2Control : public QObject {
+     Q_OBJECT
++    QString eventType_ = "OCCLUSION";
++    bool eventTypeLocked_ = false;
+ public:
++    QString eventType() const { return eventType_; }
++    bool eventTypeLocked() const { return eventTypeLocked_; }
++    // ON后冻结类型；OFF只能结束原事件，不能重新解释既有物理确认。
++    bool setEventType(const QString& type) {
++        if (eventTypeLocked_ || !StandardEventLog::eventTypes().contains(type)) {
++            publishNotice("事件类型无效或已锁定；请先确认当前事件OFF", true);
++            return false;
++        }
++        eventType_ = type;
++        emit eventTypeChanged(eventType_, eventTypeLocked_);
++        return true;
++    }
++    void lockEventType(bool locked) {
++        eventTypeLocked_ = locked;
++        emit eventTypeChanged(eventType_, eventTypeLocked_);
++    }
+     explicit E2Control(QObject* parent = nullptr) : QObject(parent) {}
+ 
+     // NEW: called only by explicit UI actions.
+@@ -28,6 +47,7 @@
+     }
+ 
+ signals:
++    void eventTypeChanged(const QString& type, bool locked);
+     void startRequested();
+     void endRequested();
+     void nextRoundRequested();
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h
+@@ -10,6 +10,10 @@
+ #include <QSaveFile> // NEW: atomic waveform files.
+ #include <QKeyEvent>
+ #include <QLineEdit>
++#include <QComboBox>
++#include <QAbstractSpinBox>
++#include <QTextEdit>
++#include <QPlainTextEdit>
+ #include <QDebug>
+ #include <QUuid>
+ #include <QStringList> // NEW
+@@ -256,6 +260,15 @@
+     EventLogger events_;
+     CycleLogger cycles_;
+     E2Control& e2Control_; // NEW
++    StandardEventLog standardEvents_{session_};
++    QString nextOperationId() const { return QString("E2E%1").arg(e2EventId_+1,5,10,QChar('0')); }
++    bool standardResult(bool ok, const QString& error) {
++        if (!ok) {
++            e2Control_.publishNotice("标准events/rounds写出失败，操作未记录：" + error, true);
++            qWarning().noquote() << "E2 standard export:" << error;
++        }
++        return ok;
++    }
+     QTimer e2Timer_; // NEW: reminder only; never changes experiment state.
+     QString e2Run_, e2BlockedAnchor_;
+     quint64 e2EventId_ = 0;
+@@ -300,20 +313,21 @@
+             ? "本次E2采集已结束；新测量请重启程序以创建独立session"
+             : "点击“开始E2采集”；E2激活后数字键1/2/0生效";
+         switch (e2Stage_) {
+-        case 0: return QString("基线无遮挡；满120秒后确认%1挡板就位并按%2")
++        case 0: return QString("基线；满120秒后选择事件类型，确认%1物理事件已发生并按%2（ON）")
+                     .arg(plannedAnchor(0), plannedAnchor(0)=="BS1" ? "1" : "2");
+-        case 1: return QString("%1遮挡；满120秒后确认挡板移开并按0").arg(e2BlockedAnchor_);
+-        case 2: return QString("恢复无遮挡；满120秒后确认%1挡板就位并按%2")
++        case 1:
++        case 3: return QString("%1 %2进行中；满120秒后确认该物理事件已结束并按0（OFF）")
++                    .arg(e2BlockedAnchor_,e2Control_.eventType());
++        case 2: return QString("恢复段；满120秒后选择事件类型，确认%1物理事件已发生并按%2（ON）")
+                     .arg(plannedAnchor(1), plannedAnchor(1)=="BS1" ? "1" : "2");
+-        case 3: return QString("%1遮挡；满120秒后确认挡板移开并按0").arg(e2BlockedAnchor_);
+-        default: return "最终恢复无遮挡；满120秒后人工确认下一轮或结束";
++        default: return "最终恢复段；满120秒后人工确认下一轮或结束";
+         }
+     }
+     void publishE2(const ExperimentStamp& t) { // NEW
+         const double elapsed = e2Active_ && e2PhaseStartNs_ > 0
+             ? double(t.ns-e2PhaseStartNs_)/1e9 : 0.0;
+         const QString state = e2Active_
+-            ? (e2BlockedAnchor_.isEmpty() ? "无遮挡" : e2BlockedAnchor_+"遮挡")
++            ? (e2BlockedAnchor_.isEmpty() ? "无活动事件" : e2BlockedAnchor_+" "+e2Control_.eventType())
+             : (e2Completed_ ? "已结束" : "未开始");
+         e2Control_.publishStatus(e2Active_ ? roundName() : "—", state,
+             e2Active_ ? expectedAnchor() : "—", phasePrompt(), elapsed,
+@@ -338,6 +352,12 @@
+             e2Control_.publishNotice("P0-3 run仍在进行，请先按e结束后再启动E2",true); return;
+         }
+         auto t=stamp();
++        QString error;
++        if (!standardEvents_.begin(t.wall,error)) {
++            e2Control_.publishNotice("E2启动拒绝：" + error + "；普通P0-3采集仍可使用",true);
++            qWarning().noquote() << "E2 start refused:" << error;
++            return;
++        }
+         e2Active_=true; e2Round_=0; e2Stage_=0; e2BlockedAnchor_.clear();
+         e2Run_=QUuid::createUuid().toString(QUuid::WithoutBraces);
+         e2StartNs_=t.ns; resetE2Phase(t);
+@@ -348,22 +368,25 @@
+         if (!e2Active_ || (key!=Qt::Key_0 && key!=Qt::Key_1 && key!=Qt::Key_2)) return false;
+         if (key==Qt::Key_0) {
+             if (e2BlockedAnchor_.isEmpty()) {
+-                e2Control_.publishNotice("当前已是无遮挡；按0不记录事件且不重置计时",true);
++                e2Control_.publishNotice("当前无活动事件；按0不记录事件且不重置计时",true);
+                 return true;
+             }
+             const QString target=e2BlockedAnchor_;
++            QString error;
++            if (!standardResult(standardEvents_.closeEvent(t.wall,nextOperationId(),error),error)) return true;
+             appendE2("BLOCK_OFF",target,t); e2BlockedAnchor_.clear(); ++e2Stage_;
++            e2Control_.lockEventType(false);
+             resetE2Phase(t); publishE2(t); return true;
+         }
+         const QString target=key==Qt::Key_1 ? "BS1" : "BS2";
+         if (!e2BlockedAnchor_.isEmpty()) {
+             e2Control_.publishNotice(e2BlockedAnchor_==target
+-                ? target+"已经处于遮挡；重复按键不记录且不重置计时"
+-                : e2BlockedAnchor_+"仍被遮挡；请先按0恢复，禁止直接切换",true);
++                ? target+"已有活动事件；重复按键不记录且不重置计时"
++                : e2BlockedAnchor_+"事件仍进行中；请先确认结束并按0，禁止直接切换",true);
+             return true;
+         }
+         if (e2Stage_==4) {
+-            e2Control_.publishNotice("本轮遮挡序列已完成；请等待提示后确认下一轮或结束",true);
++            e2Control_.publishNotice("本轮事件序列已完成；请等待提示后确认下一轮或结束",true);
+             return true;
+         }
+         const QString expected=expectedAnchor();
+@@ -371,20 +394,33 @@
+             e2Control_.publishNotice(QString("当前计划目标为%1；%2按键未记录").arg(expected,target),true);
+             return true;
+         }
++        QString error;
++        if (!standardResult(standardEvents_.openEvent(e2Control_.eventType(),target,t.wall,
++                                                     nextOperationId(),error),error)) return true;
+         e2BlockedAnchor_=target; appendE2("BLOCK_ON",target,t); ++e2Stage_;
++        e2Control_.lockEventType(true);
+         resetE2Phase(t); publishE2(t); return true;
+     }
+     void nextE2Round() { // NEW: no implicit BLOCK_ON/OFF.
+         if (!e2Active_) { e2Control_.publishNotice("E2采集未开始",true); return; }
+         if (!e2RoundReady_) { e2Control_.publishNotice("最终恢复段尚未满120秒，不能确认下一轮",true); return; }
+         if (e2Round_>=2) { e2Control_.publishNotice("R3已完成，请人工点击“结束E2采集”",true); return; }
+-        auto t=stamp(); appendE2("ROUND_END","",t);
++        auto t=stamp();
++        QString error;
++        if (!standardResult(standardEvents_.finishRound(t.wall,error,true),error)) return;
++        appendE2("ROUND_END","",t);
+         ++e2Round_; e2Stage_=0; e2BlockedAnchor_.clear(); resetE2Phase(t);
+         appendE2("ROUND_START","",t); publishE2(t);
+     }
+     void endE2(bool applicationExit=false) { // NEW
+         if (!e2Active_) return;
+         auto t=stamp();
++        QString error;
++        if (!standardResult(standardEvents_.finishRound(t.wall,error),error)) {
++            if (!applicationExit) return;
++            // 退出时仍保留原操作审计；标准快照保留上次成功值并明确告警。
++            qCritical().noquote() << "E2 exit: rounds.csv end not saved:" << error;
++        }
+         appendE2(e2RoundReady_ ? "ROUND_END" : "ROUND_END_INCOMPLETE","",t);
+         appendE2(applicationExit ? "ACQUISITION_END_ON_EXIT" : "ACQUISITION_END","",t);
+         e2Timer_.stop(); e2Active_=false; e2Completed_=true; e2Run_.clear();
+@@ -407,8 +443,13 @@
+         if (event->type()!=QEvent::KeyPress) return false;
+         auto* key=static_cast<QKeyEvent*>(event);
+         // MODIFIED: edited fields, modifiers and auto-repeat never create P0-3/E2 events.
+-        if (qobject_cast<QLineEdit*>(QApplication::focusWidget()) || key->isAutoRepeat()
+-            || key->modifiers()!=Qt::NoModifier) return false;
++        if (key->isAutoRepeat() || key->modifiers()!=Qt::NoModifier) return false;
++        // 下拉框弹出视图及编辑器的子控件也必须隔离数字键，避免选择类型时产生事件。
++        for (QWidget* focus=QApplication::focusWidget(); focus; focus=focus->parentWidget()) {
++            if (qobject_cast<QLineEdit*>(focus) || qobject_cast<QComboBox*>(focus)
++                || qobject_cast<QAbstractSpinBox*>(focus) || qobject_cast<QTextEdit*>(focus)
++                || qobject_cast<QPlainTextEdit*>(focus)) return false;
++        }
+         Q_UNUSED(object);
+         if (e2Active_) {
+             if (handleE2Action(key->key(),stamp())) return true;
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/MainWindow.cpp
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/MainWindow.cpp
+@@ -32,6 +32,8 @@
+ #include <QFile>
+ #include <QTextStream>
+ #include <QDir>
++#include <QComboBox>
++#include <QSignalBlocker>
+ 
+ // ── 构造 ─────────────────────────────────────────────────────────
+ 
+@@ -217,7 +219,7 @@
+     top_hl->addWidget(tool_group);
+ 
+     // NEW: explicit E2 mode avoids stealing P0-3 numeric keys outside E2 collection.
+-    auto* e2_group = new QGroupBox("E2 遮挡实验（仅人工确认）");
++    auto* e2_group = new QGroupBox("E2 物理事件实验（仅人工确认）");
+     auto* e2_vl = new QVBoxLayout(e2_group);
+     e2_vl->setContentsMargins(8, 4, 8, 4);
+     e2_vl->setSpacing(4);
+@@ -241,9 +243,15 @@
+     btn_e2_start_ = new QPushButton("开始 E2 采集");
+     btn_e2_end_ = new QPushButton("结束 E2 采集");
+     btn_e2_next_ = new QPushButton("确认下一轮");
+-    btn_e2_bs1_ = new QPushButton("1：BS1 挡板就位");
+-    btn_e2_bs2_ = new QPushButton("2：BS2 挡板就位");
+-    btn_e2_clear_ = new QPushButton("0：挡板完全移开");
++    btn_e2_bs1_ = new QPushButton("1：确认 BS1 事件 ON");
++    btn_e2_bs2_ = new QPushButton("2：确认 BS2 事件 ON");
++    btn_e2_clear_ = new QPushButton("0：确认当前事件 OFF");
++    btn_e2_start_->setObjectName("e2Start");
++    btn_e2_end_->setObjectName("e2End");
++    btn_e2_next_->setObjectName("e2Next");
++    btn_e2_bs1_->setObjectName("e2Bs1");
++    btn_e2_bs2_->setObjectName("e2Bs2");
++    btn_e2_clear_->setObjectName("e2Off");
+     btn_e2_end_->setEnabled(false);
+     btn_e2_next_->setEnabled(false);
+     btn_e2_bs1_->setEnabled(false);
+@@ -259,7 +267,29 @@
+     e2_button_hl->addStretch();
+     e2_vl->addLayout(e2_status_hl);
+     e2_vl->addWidget(e2_phase_label_);
++    auto* typeRow = new QHBoxLayout;
++    auto* eventType = new QComboBox;
++    eventType->setObjectName("e2EventType");
++    const QStringList types = StandardEventLog::eventTypes();
++    const QStringList labels{"遮挡", "停止发射", "断电", "通信中断", "节点重启"};
++    for (int i=0; i<types.size(); ++i) eventType->addItem(labels[i]+" ("+types[i]+")",types[i]);
++    typeRow->addWidget(new QLabel("ON前选择事件类型:"));
++    typeRow->addWidget(eventType);
++    typeRow->addWidget(new QLabel("仅确认已发生的物理操作，不发送设备命令；PC UTC 分辨率1ms"));
++    typeRow->addStretch();
++    e2_vl->addLayout(typeRow);
+     e2_vl->addLayout(e2_button_hl);
++    connect(eventType,&QComboBox::currentIndexChanged,this,[this,eventType](int index) {
++        if (!e2_control_->setEventType(eventType->itemData(index).toString())) {
++            const QSignalBlocker blocker(eventType);
++            eventType->setCurrentIndex(eventType->findData(e2_control_->eventType()));
++        }
++    });
++    connect(e2_control_,&E2Control::eventTypeChanged,this,[eventType](const QString& type,bool locked) {
++        const QSignalBlocker blocker(eventType);
++        eventType->setCurrentIndex(eventType->findData(type));
++        eventType->setEnabled(!locked);
++    });
+ 
+     connect(btn_e2_start_, &QPushButton::clicked,
+             e2_control_, &E2Control::requestStart);
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.cpp
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.cpp
+@@ -1,5 +1,6 @@
+ // NEW: SYNTHETIC TEST ONLY. Exercises real ExperimentLog/CsvSink and GatewayBridge.
+ #include "ExperimentLog.h"
++#include "../../StandardEventsRuntimeTests.h"
+ 
+ #include <QApplication>
+ #include <QDir>
+@@ -444,12 +445,14 @@
+ {
+     QApplication app(argc, argv);
+     const QString mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
++    if (mode == "standard") return StandardEventsTests::run(app);
++    if (mode == "e2" || mode == "e2-exit") StandardEventsTests::writeSyntheticConfig();
+     if (mode == "complete") return completeLoggerTest(app);
+     if (mode == "incomplete") return incompleteLoggerTest(app);
+     if (mode == "replay") return replayTest(app);
+     if (mode == "e2") return e2LoggerTest(app);
+     if (mode == "e2-exit") return e2ExitLoggerTest(app);
+     if (mode == "wave") return waveStreamTest(app);
+-    qCritical("usage: p03_logger_runtime_test complete|incomplete|replay|e2|e2-exit|wave");
++    qCritical("usage: p03_logger_runtime_test complete|incomplete|replay|e2|e2-exit|wave|standard (run in a fresh /tmp directory)");
+     return 2;
+ }
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.pro
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.pro
+@@ -1,5 +1,5 @@
+ # NEW: standalone synthetic runtime/replay harness; not part of the production target.
+-QT += core gui network widgets
++QT += core gui network widgets testlib
+ CONFIG += console c++17
+ CONFIG -= app_bundle
+ TARGET = p03_logger_runtime_test
+@@ -7,7 +7,10 @@
+ SOURCES += \
+     GatewayBridge.cpp \
+     WaveStreamProtocol.cpp \
+-    p03_logger_runtime_test.cpp
++    p03_logger_runtime_test.cpp \
++    MainWindow.cpp \
++    MapView.cpp \
++    BsConfigDialog.cpp
+ 
+ # MODIFIED: compile the same E2 channel and logger used by the production entry.
+ HEADERS += \
+@@ -15,4 +18,9 @@
+     ExperimentLog.h \
+     GatewayBridge.h \
+     Protocol.h \
+-    WaveStreamProtocol.h
++    WaveStreamProtocol.h \
++    MainWindow.h \
++    MapView.h \
++    BsConfigDialog.h \
++    ../../StandardEventLog.h \
++    ../../StandardEventsRuntimeTests.h
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/slot_system_ui.pro
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/slot_system_ui.pro
+@@ -20,6 +20,7 @@
+ HEADERS += \
+     E2Control.h \
+     ExperimentLog.h \
++    ../../StandardEventLog.h \
+     BsConfigDialog.h \
+     GatewayBridge.h \
+     WaveStreamProtocol.h \
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/E2Control.h
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/E2Control.h
+@@ -3,10 +3,29 @@
+ 
+ #include <QObject>
+ #include <QString>
++#include "../../StandardEventLog.h"
+ 
+ class E2Control : public QObject {
+     Q_OBJECT
++    QString eventType_ = "OCCLUSION";
++    bool eventTypeLocked_ = false;
+ public:
++    QString eventType() const { return eventType_; }
++    bool eventTypeLocked() const { return eventTypeLocked_; }
++    // ON后冻结类型；OFF只能结束原事件，不能重新解释既有物理确认。
++    bool setEventType(const QString& type) {
++        if (eventTypeLocked_ || !StandardEventLog::eventTypes().contains(type)) {
++            publishNotice("事件类型无效或已锁定；请先确认当前事件OFF", true);
++            return false;
++        }
++        eventType_ = type;
++        emit eventTypeChanged(eventType_, eventTypeLocked_);
++        return true;
++    }
++    void lockEventType(bool locked) {
++        eventTypeLocked_ = locked;
++        emit eventTypeChanged(eventType_, eventTypeLocked_);
++    }
+     explicit E2Control(QObject* parent = nullptr) : QObject(parent) {}
+ 
+     // NEW: called only by explicit UI actions.
+@@ -28,6 +47,7 @@
+     }
+ 
+ signals:
++    void eventTypeChanged(const QString& type, bool locked);
+     void startRequested();
+     void endRequested();
+     void nextRoundRequested();
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h
+@@ -12,6 +12,10 @@
+ #include <QJsonObject>
+ #include <QKeyEvent>
+ #include <QLineEdit>
++#include <QComboBox>
++#include <QAbstractSpinBox>
++#include <QTextEdit>
++#include <QPlainTextEdit>
+ #include <QDebug>
+ #include <QUuid>
+ #include <QStringList> // NEW
+@@ -285,6 +289,15 @@
+     EventLogger events_;
+     CycleLogger cycles_;
+     E2Control& e2Control_; // NEW
++    StandardEventLog standardEvents_{session_};
++    QString nextOperationId() const { return QString("E2E%1").arg(e2EventId_+1,5,10,QChar('0')); }
++    bool standardResult(bool ok, const QString& error) {
++        if (!ok) {
++            e2Control_.publishNotice("标准events/rounds写出失败，操作未记录：" + error, true);
++            qWarning().noquote() << "E2 standard export:" << error;
++        }
++        return ok;
++    }
+     QTimer e2Timer_; // NEW: reminder only; never changes experiment state.
+     QString e2Run_, e2BlockedAnchor_;
+     quint64 e2EventId_ = 0;
+@@ -359,20 +372,21 @@
+             ? "本次E2采集已结束；新测量请重启程序以创建独立session"
+             : "点击“开始E2采集”；E2激活后数字键1/2/0生效";
+         switch (e2Stage_) {
+-        case 0: return QString("基线无遮挡；满120秒后确认%1挡板就位并按%2")
++        case 0: return QString("基线；满120秒后选择事件类型，确认%1物理事件已发生并按%2（ON）")
+                     .arg(plannedAnchor(0), plannedAnchor(0)=="BS1" ? "1" : "2");
+-        case 1: return QString("%1遮挡；满120秒后确认挡板移开并按0").arg(e2BlockedAnchor_);
+-        case 2: return QString("恢复无遮挡；满120秒后确认%1挡板就位并按%2")
++        case 1:
++        case 3: return QString("%1 %2进行中；满120秒后确认该物理事件已结束并按0（OFF）")
++                    .arg(e2BlockedAnchor_,e2Control_.eventType());
++        case 2: return QString("恢复段；满120秒后选择事件类型，确认%1物理事件已发生并按%2（ON）")
+                     .arg(plannedAnchor(1), plannedAnchor(1)=="BS1" ? "1" : "2");
+-        case 3: return QString("%1遮挡；满120秒后确认挡板移开并按0").arg(e2BlockedAnchor_);
+-        default: return "最终恢复无遮挡；满120秒后人工确认下一轮或结束";
++        default: return "最终恢复段；满120秒后人工确认下一轮或结束";
+         }
+     }
+     void publishE2(const ExperimentStamp& t) { // NEW
+         const double elapsed = e2Active_ && e2PhaseStartNs_ > 0
+             ? double(t.ns-e2PhaseStartNs_)/1e9 : 0.0;
+         const QString state = e2Active_
+-            ? (e2BlockedAnchor_.isEmpty() ? "无遮挡" : e2BlockedAnchor_+"遮挡")
++            ? (e2BlockedAnchor_.isEmpty() ? "无活动事件" : e2BlockedAnchor_+" "+e2Control_.eventType())
+             : (e2Completed_ ? "已结束" : "未开始");
+         e2Control_.publishStatus(e2Active_ ? roundName() : "—", state,
+             e2Active_ ? expectedAnchor() : "—", phasePrompt(), elapsed,
+@@ -398,6 +412,12 @@
+             e2Control_.publishNotice("P0-3 run仍在进行，请先按e结束后再启动E2",true); return;
+         }
+         auto t=stamp();
++        QString error;
++        if (!standardEvents_.begin(t.wall,error)) {
++            e2Control_.publishNotice("E2启动拒绝：" + error + "；普通P0-3采集仍可使用",true);
++            qWarning().noquote() << "E2 start refused:" << error;
++            return;
++        }
+         e2Active_=true; e2Round_=0; e2Stage_=0; e2BlockedAnchor_.clear();
+         e2Run_=QUuid::createUuid().toString(QUuid::WithoutBraces);
+         e2StartNs_=t.ns; resetE2Phase(t);
+@@ -408,22 +428,25 @@
+         if (!e2Active_ || (key!=Qt::Key_0 && key!=Qt::Key_1 && key!=Qt::Key_2)) return false;
+         if (key==Qt::Key_0) {
+             if (e2BlockedAnchor_.isEmpty()) {
+-                e2Control_.publishNotice("当前已是无遮挡；按0不记录事件且不重置计时",true);
++                e2Control_.publishNotice("当前无活动事件；按0不记录事件且不重置计时",true);
+                 return true;
+             }
+             const QString target=e2BlockedAnchor_;
++            QString error;
++            if (!standardResult(standardEvents_.closeEvent(t.wall,nextOperationId(),error),error)) return true;
+             appendE2("BLOCK_OFF",target,t); e2BlockedAnchor_.clear(); ++e2Stage_;
++            e2Control_.lockEventType(false);
+             resetE2Phase(t); publishE2(t); return true;
+         }
+         const QString target=key==Qt::Key_1 ? "BS1" : "BS2";
+         if (!e2BlockedAnchor_.isEmpty()) {
+             e2Control_.publishNotice(e2BlockedAnchor_==target
+-                ? target+"已经处于遮挡；重复按键不记录且不重置计时"
+-                : e2BlockedAnchor_+"仍被遮挡；请先按0恢复，禁止直接切换",true);
++                ? target+"已有活动事件；重复按键不记录且不重置计时"
++                : e2BlockedAnchor_+"事件仍进行中；请先确认结束并按0，禁止直接切换",true);
+             return true;
+         }
+         if (e2Stage_==4) {
+-            e2Control_.publishNotice("本轮遮挡序列已完成；请等待提示后确认下一轮或结束",true);
++            e2Control_.publishNotice("本轮事件序列已完成；请等待提示后确认下一轮或结束",true);
+             return true;
+         }
+         const QString expected=expectedAnchor();
+@@ -431,20 +454,33 @@
+             e2Control_.publishNotice(QString("当前计划目标为%1；%2按键未记录").arg(expected,target),true);
+             return true;
+         }
++        QString error;
++        if (!standardResult(standardEvents_.openEvent(e2Control_.eventType(),target,t.wall,
++                                                     nextOperationId(),error),error)) return true;
+         e2BlockedAnchor_=target; appendE2("BLOCK_ON",target,t); ++e2Stage_;
++        e2Control_.lockEventType(true);
+         resetE2Phase(t); publishE2(t); return true;
+     }
+     void nextE2Round() { // NEW: no implicit BLOCK_ON/OFF.
+         if (!e2Active_) { e2Control_.publishNotice("E2采集未开始",true); return; }
+         if (!e2RoundReady_) { e2Control_.publishNotice("最终恢复段尚未满120秒，不能确认下一轮",true); return; }
+         if (e2Round_>=2) { e2Control_.publishNotice("R3已完成，请人工点击“结束E2采集”",true); return; }
+-        auto t=stamp(); appendE2("ROUND_END","",t);
++        auto t=stamp();
++        QString error;
++        if (!standardResult(standardEvents_.finishRound(t.wall,error,true),error)) return;
++        appendE2("ROUND_END","",t);
+         ++e2Round_; e2Stage_=0; e2BlockedAnchor_.clear(); resetE2Phase(t);
+         appendE2("ROUND_START","",t); publishE2(t);
+     }
+     void endE2(bool applicationExit=false) { // NEW
+         if (!e2Active_) return;
+         auto t=stamp();
++        QString error;
++        if (!standardResult(standardEvents_.finishRound(t.wall,error),error)) {
++            if (!applicationExit) return;
++            // 退出时仍保留原操作审计；标准快照保留上次成功值并明确告警。
++            qCritical().noquote() << "E2 exit: rounds.csv end not saved:" << error;
++        }
+         appendE2(e2RoundReady_ ? "ROUND_END" : "ROUND_END_INCOMPLETE","",t);
+         appendE2(applicationExit ? "ACQUISITION_END_ON_EXIT" : "ACQUISITION_END","",t);
+         e2Timer_.stop(); e2Active_=false; e2Completed_=true; e2Run_.clear();
+@@ -467,8 +503,13 @@
+         if (event->type()!=QEvent::KeyPress) return false;
+         auto* key=static_cast<QKeyEvent*>(event);
+         // MODIFIED: edited fields, modifiers and auto-repeat never create P0-3/E2 events.
+-        if (qobject_cast<QLineEdit*>(QApplication::focusWidget()) || key->isAutoRepeat()
+-            || key->modifiers()!=Qt::NoModifier) return false;
++        if (key->isAutoRepeat() || key->modifiers()!=Qt::NoModifier) return false;
++        // 下拉框弹出视图及编辑器的子控件也必须隔离数字键，避免选择类型时产生事件。
++        for (QWidget* focus=QApplication::focusWidget(); focus; focus=focus->parentWidget()) {
++            if (qobject_cast<QLineEdit*>(focus) || qobject_cast<QComboBox*>(focus)
++                || qobject_cast<QAbstractSpinBox*>(focus) || qobject_cast<QTextEdit*>(focus)
++                || qobject_cast<QPlainTextEdit*>(focus)) return false;
++        }
+         Q_UNUSED(object);
+         if (e2Active_) {
+             if (handleE2Action(key->key(),stamp())) return true;
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/MainWindow.cpp
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/MainWindow.cpp
+@@ -32,6 +32,8 @@
+ #include <QFile>
+ #include <QTextStream>
+ #include <QDir>
++#include <QComboBox>
++#include <QSignalBlocker>
+ 
+ // ── 构造 ─────────────────────────────────────────────────────────
+ 
+@@ -217,7 +219,7 @@
+     top_hl->addWidget(tool_group);
+ 
+     // NEW: explicit E2 mode avoids stealing P0-3 numeric keys outside E2 collection.
+-    auto* e2_group = new QGroupBox("E2 遮挡实验（仅人工确认）");
++    auto* e2_group = new QGroupBox("E2 物理事件实验（仅人工确认）");
+     auto* e2_vl = new QVBoxLayout(e2_group);
+     e2_vl->setContentsMargins(8, 4, 8, 4);
+     e2_vl->setSpacing(4);
+@@ -241,9 +243,15 @@
+     btn_e2_start_ = new QPushButton("开始 E2 采集");
+     btn_e2_end_ = new QPushButton("结束 E2 采集");
+     btn_e2_next_ = new QPushButton("确认下一轮");
+-    btn_e2_bs1_ = new QPushButton("1：BS1 挡板就位");
+-    btn_e2_bs2_ = new QPushButton("2：BS2 挡板就位");
+-    btn_e2_clear_ = new QPushButton("0：挡板完全移开");
++    btn_e2_bs1_ = new QPushButton("1：确认 BS1 事件 ON");
++    btn_e2_bs2_ = new QPushButton("2：确认 BS2 事件 ON");
++    btn_e2_clear_ = new QPushButton("0：确认当前事件 OFF");
++    btn_e2_start_->setObjectName("e2Start");
++    btn_e2_end_->setObjectName("e2End");
++    btn_e2_next_->setObjectName("e2Next");
++    btn_e2_bs1_->setObjectName("e2Bs1");
++    btn_e2_bs2_->setObjectName("e2Bs2");
++    btn_e2_clear_->setObjectName("e2Off");
+     btn_e2_end_->setEnabled(false);
+     btn_e2_next_->setEnabled(false);
+     btn_e2_bs1_->setEnabled(false);
+@@ -259,7 +267,29 @@
+     e2_button_hl->addStretch();
+     e2_vl->addLayout(e2_status_hl);
+     e2_vl->addWidget(e2_phase_label_);
++    auto* typeRow = new QHBoxLayout;
++    auto* eventType = new QComboBox;
++    eventType->setObjectName("e2EventType");
++    const QStringList types = StandardEventLog::eventTypes();
++    const QStringList labels{"遮挡", "停止发射", "断电", "通信中断", "节点重启"};
++    for (int i=0; i<types.size(); ++i) eventType->addItem(labels[i]+" ("+types[i]+")",types[i]);
++    typeRow->addWidget(new QLabel("ON前选择事件类型:"));
++    typeRow->addWidget(eventType);
++    typeRow->addWidget(new QLabel("仅确认已发生的物理操作，不发送设备命令；PC UTC 分辨率1ms"));
++    typeRow->addStretch();
++    e2_vl->addLayout(typeRow);
+     e2_vl->addLayout(e2_button_hl);
++    connect(eventType,&QComboBox::currentIndexChanged,this,[this,eventType](int index) {
++        if (!e2_control_->setEventType(eventType->itemData(index).toString())) {
++            const QSignalBlocker blocker(eventType);
++            eventType->setCurrentIndex(eventType->findData(e2_control_->eventType()));
++        }
++    });
++    connect(e2_control_,&E2Control::eventTypeChanged,this,[eventType](const QString& type,bool locked) {
++        const QSignalBlocker blocker(eventType);
++        eventType->setCurrentIndex(eventType->findData(type));
++        eventType->setEnabled(!locked);
++    });
+ 
+     connect(btn_e2_start_, &QPushButton::clicked,
+             e2_control_, &E2Control::requestStart);
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.cpp
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.cpp
+@@ -1,5 +1,6 @@
+ // NEW: SYNTHETIC TEST ONLY. Exercises real ExperimentLog/CsvSink and GatewayBridge.
+ #include "ExperimentLog.h"
++#include "../../StandardEventsRuntimeTests.h"
+ 
+ #include <QApplication>
+ #include <QDir>
+@@ -467,12 +468,14 @@
+ {
+     QApplication app(argc, argv);
+     const QString mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
++    if (mode == "standard") return StandardEventsTests::run(app);
++    if (mode == "e2" || mode == "e2-exit") StandardEventsTests::writeSyntheticConfig();
+     if (mode == "complete") return completeLoggerTest(app);
+     if (mode == "incomplete") return incompleteLoggerTest(app);
+     if (mode == "replay") return replayTest(app);
+     if (mode == "e2") return e2LoggerTest(app);
+     if (mode == "e2-exit") return e2ExitLoggerTest(app);
+     if (mode == "wave") return waveStreamTest(app);
+-    qCritical("usage: p03_logger_runtime_test complete|incomplete|replay|e2|e2-exit|wave");
++    qCritical("usage: p03_logger_runtime_test complete|incomplete|replay|e2|e2-exit|wave|standard (run in a fresh /tmp directory)");
+     return 2;
+ }
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.pro
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.pro
+@@ -1,5 +1,5 @@
+ # NEW: standalone synthetic runtime/replay harness; not part of the production target.
+-QT += core gui network widgets
++QT += core gui network widgets testlib
+ CONFIG += console c++17
+ CONFIG -= app_bundle
+ TARGET = p03_logger_runtime_test
+@@ -7,7 +7,10 @@
+ SOURCES += \
+     GatewayBridge.cpp \
+     WaveStreamProtocol.cpp \
+-    p03_logger_runtime_test.cpp
++    p03_logger_runtime_test.cpp \
++    MainWindow.cpp \
++    MapView.cpp \
++    BsConfigDialog.cpp
+ 
+ # MODIFIED: compile the same E2 channel and logger used by the production entry.
+ HEADERS += \
+@@ -15,4 +18,9 @@
+     ExperimentLog.h \
+     GatewayBridge.h \
+     Protocol.h \
+-    WaveStreamProtocol.h
++    WaveStreamProtocol.h \
++    MainWindow.h \
++    MapView.h \
++    BsConfigDialog.h \
++    ../../StandardEventLog.h \
++    ../../StandardEventsRuntimeTests.h
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/slot_system_ui.pro
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/slot_system_ui.pro
+@@ -20,6 +20,7 @@
+ HEADERS += \
+     E2Control.h \
+     ExperimentLog.h \
++    ../../StandardEventLog.h \
+     BsConfigDialog.h \
+     GatewayBridge.h \
+     WaveStreamProtocol.h \
+--- a/02_upper_host_pc/README.md
++++ b/02_upper_host_pc/README.md
+@@ -13,10 +13,16 @@
+ 
+ ## E2 事件文件
+ 
+-两套活动 Qt logger 现在将原有操作点写到 `p03_events.csv`（主线8列、SiteB11列），对应检查器同步使用新文件名。时钟、操作状态机和原始列定义不变；`event_log.csv` 等其他日志不变。
++两套活动Qt通过共享 `StandardEventLog.h` 原生维护标准11列 `events.csv`，同时保留 `p03_events.csv`（主线8列、SiteB11列）、原 `event_log.csv` 及其检查器。原始BLOCK操作点没有事件类型字段，新的物理类型以标准区间表为准。
+ 
+-标准 `events.csv` 专用于11列物理事件区间，不能把 `BLOCK_ON`/`BLOCK_OFF` 操作点直接改列名冒充区间。显式转换命令见 `../03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md`；字段与时钟规范见 `../04_data_and_schemas/01_schemas_and_protocols/README.md`。
++E2类型选择支持OCCLUSION/STOP_TX/POWER_OFF/COMM_DROP/NODE_REBOOT；ON后冻结类型，OFF只能结束原事件。按钮只记录人工确认，不实际发停发、断电或重启命令。ON创建区间，OFF更新相同ID；退出不补物理结束。当前快照以QSaveFile原子保存，已有初始文件不覆盖。
+ 
+-历史目录里的旧 `events.csv` 不改名、不覆写。退出时未记录 `BLOCK_OFF` 的事件保留空结束时间，不用退出时间补齐。当前修改不包含手工 UI 或板级验收。
++运行工作目录必须提供 `events_config.json`，显式声明 `anchor_addresses`（BSn到唯一非零16位地址）、`time_uncert_ms`（非负毫秒）及可选notes。模板见 `../04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events_config.template.json`；null须替换成实物核验值，不默认站址或200ms。配置缺失/错误时拒绝E2启动，普通P03采集不受阻。PC时间由UTC毫秒整数乘1000，字段单位微秒但分辨率仍为1ms。
++
++`rounds.csv` 记录实际轮次按钮的 `session_id,round_id,start_ts_pc_us,end_ts_pc_us`，轮次观察结束不等于物理事件OFF。评价时将真实轮界按scope填入独立校准过的event_context；此表不证明PC/设备时钟同步。
++
++旧P03转OCCLUSION的显式命令见 `../03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md`；完整字段、枚举、时基、误差与分轮评价规范见 `../04_data_and_schemas/01_schemas_and_protocols/README.md`。历史目录里的旧文件不改名、不覆写。软件构建和自动化不等于手工UI或板级验收。
++
++两套app/runtime已构建，并用QtTest离屏实际操作下拉框和按钮，验证五类型、锁定、重复ON/OFF、输入焦点、无效配置和退出开放事件；导出文件还直接交给Python严格解析与分轮评价。未做手工桌面或硬件验收。SiteB旧wave夹具使用device cycle_id=7，原P03“连续session ID”检查在修改前后均拒绝；未放宽检查，非时钟CSV字段与PCM字节对照一致。
+ 
+ 根SHA256清单仍是迁移完成时的历史快照；本次活动接口变更不回写该快照。冻结包和固件内部保持原字节。
+--- a/03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md
++++ b/03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md
+@@ -21,4 +21,4 @@
+ 
+ `write --help` 列出11个字段参数，用于创建一个明确确认的事件；多事件由共享 `write_events(path, rows)` API一次写入。转换按BLOCK_ON/OFF生成区间，空结束保持空值，不伪造关闭动作。`check`/转换仅检查结构与可验证的操作顺序，不证明时钟已同步、事件独立性或实验完整性。
+ 
+-评价还需 `run_session --events ... --event-context ...`，上下文必须来自独立对齐证据；未知时不得用第一事件或设备时间替代PC原点。
++标准PC时间表评价还需 `run_session --events ... --event-context ...`，上下文必须来自独立对齐证据；未知时不得用第一事件或设备时间替代PC原点。评价入口另兼容旧五列相对秒及明确别名，旧时间必须已与回放同基；这不放宽 `check` 的标准表头检查。两套Qt已原生导出标准事件区间，旧BLOCK_ON/OFF转换仍仅解释为OCCLUSION，不猜测其他物理故障类型。
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/README.md
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/README.md
+@@ -29,7 +29,7 @@
+ 
+ ## 标准 events.csv
+ 
+-字段定义、原样示例与上下文模板见 `../../04_data_and_schemas/01_schemas_and_protocols/README.md`。输入严格为11列，时间为PC Unix整数微秒、基站索引一基；旧五列相对秒表不自动兼容。
++字段定义、原样示例与上下文模板见 `../../04_data_and_schemas/01_schemas_and_protocols/README.md`。标准输入为11列、PC Unix整数微秒、一基基站索引，支持OCCLUSION/STOP_TX/POWER_OFF/COMM_DROP/NODE_REBOOT及历史BIAS/DROPOUT。评价入口兼容旧五列相对秒及明确别名；严格 `check` 仍只接受标准表头。旧相对秒须已与回放同基，未知地址/误差不会被伪造。
+ 
+ ```bash
+ python3 -B -m v1_hierarchical.event_csv --help
+@@ -40,8 +40,10 @@
+   --output /absolute/path/to/new_result
+ ```
+ 
+-`--event-context` 显式声明session/round、PC与设备原点、boot、地址及对齐不确定度；缺少时拒绝计算事件延迟，不猜测时钟。单轮用一个对象，多轮用对象数组，必须列全事件涉及的轮次。`replay` 同样支持此参数。定位/Health重放完成后，只有评价器读取事件和上下文，算法输入hash不包含这些标签。
++`--event-context` 显式声明session/round、PC与设备原点、boot、地址及对齐不确定度；缺少时拒绝计算事件延迟，不猜测时钟。单轮用一个对象，多轮用对象数组，必须列全观测轮次，包括没有事件的轮次。`replay` 同样支持此参数。定位/Health重放完成后，只有评价器读取事件和上下文，算法输入hash不包含这些标签。
+ 
+-Qt操作点须用 `event_csv convert-p03` 显式配对，新文件名为 `p03_events.csv`；完整用法见Gen3的 `01_exl1_entrypoints/README.md`。标准读写API为 `read_events` / `write_events`，共享唯一实现；写入拒绝覆盖。
++两套Qt的E2按钮现原生维护11列 `events.csv`，保留原 `p03_events.csv`；显式 `events_config.json` 提供地址与确认误差。旧BLOCK操作点仍可用 `event_csv convert-p03` 配对为OCCLUSION；完整用法见Gen3的 `01_exl1_entrypoints/README.md`。Python严格标准API为 `read_events` / `write_events`，兼容评价API为 `load_evaluation_events`；标准写入拒绝覆盖。
++
++`event_metrics.csv` 自动采用按站合并的事件边界排除窗口，半宽为事件误差加时钟对齐误差；`event_sensitivity.csv` 输出nominal与boundary_excluded对照。旧输入误差未知时只保留名义结果，敏感性为不可用。`event_round_metrics.csv` 按轮次及事件类型汇总；context可增加成对 `round_start_ts_pc_us` / `round_end_ts_pc_us`，从真实观测轮界切完整调度。多轮缺界不猜造正常暴露分母。所有排除仅发生在评价，算法输入输出及冻结参数不变。
+ 
+ `tests.run_synthetic_benchmark` 新输出标准11列与明确标记模拟的上下文；旧合成数据不重生成、不批量转换。本次仅软件接口与回归验证，不构成硬件或真实时钟校准通过。
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py
+@@ -2,6 +2,7 @@
+ from __future__ import annotations
+ 
+ import csv
++from decimal import Decimal
+ import hashlib
+ import json
+ import math
+@@ -10,7 +11,7 @@
+ 
+ import numpy as np
+ 
+-from .event_csv import FIELDS as EVENT_CSV_FIELDS, align_events, read_events
++from .event_csv import FIELDS as EVENT_CSV_FIELDS, load_evaluation_events, load_round_scopes
+ 
+ 
+ METHOD_ORDER = ("B0", "B1a", "B1b", "H1", "H2")
+@@ -60,7 +61,23 @@
+     "error_recovery_confirmation_s", "config_hash", "input_hash",
+     "session_id", "round_id", "target_bs_idx", "target_bs_addr", "start_ts_pc_us", "end_ts_pc_us",
+     "confirm_source", "time_uncert_ms", "notes", "aligned_time_uncert_ms",
++    "evaluation_variant", "sensitivity_status", "boundary_excluded_sample_count",
++    "boundary_half_width_s", "start_exclusion_start_s", "start_exclusion_end_s",
++    "end_exclusion_start_s", "end_exclusion_end_s", "availability_fault_missing_sample_count",
++    "round_start_s", "round_end_s", "round_scope_source",
+ ]
++# 可用性故障不是有偏测距；保留精确枚举，仅在缺测统计上与 legacy dropout 合并。
++AVAILABILITY_FAULTS = {"dropout", "stop_tx", "power_off", "comm_drop", "node_reboot"}
++ANOMALOUS_TYPES = {"bias", "occlusion"}
++EXPOSURE_COUNTS = (
++    "normal_exposure_count", "normal_rejected_count", "anomalous_exposure_count",
++    "anomalous_submitted_count", "missing_sample_count", "stale_sample_count",
++    "bias_occlusion_missing_sample_count", "dropout_missing_sample_count",
++    "availability_fault_missing_sample_count",
++)
++EXPOSURE_FIELDS = EXPOSURE_COUNTS + ("normal_false_rejection_rate", "anomalous_admission_rate")
++DELAY_FIELDS = ("isolation_delay_s", "readmission_delay_s", "error_recovery_time_s")
++CENSOR_FLAGS = ("left_censored", "end_truncated", "isolation_censored", "readmission_censored", "error_recovery_censored")
+ NO_EVENTS_REASON = (
+     "No independently annotated physical events; historical labels and missing ranges "
+     "are not event truth. Detection rates and delays are NA."
+@@ -187,12 +204,8 @@
+         if context_path is not None:
+             raise ValueError('--event-context requires --events')
+         return [], NO_EVENTS_REASON
+-    rows = read_events(events_path)
+-    if not rows:
+-        if context_path is not None:
+-            align_events(rows, context_path, metadata, anchors)
+-        return [], NO_EVENTS_REASON
+-    return align_events(rows, context_path, metadata, anchors)
++    events, reason = load_evaluation_events(events_path, context_path, metadata, anchors)
++    return events, reason or (NO_EVENTS_REASON if not events else "")
+ 
+ 
+ def _corridor(config):
+@@ -312,57 +325,139 @@
+     return delay, hit is None, followup
+ 
+ 
+-def _event_metrics(methods, schedule, scored, diagnostics, anchors, events, unavailable_reason, config):
+-    """在独立事件时钟上计算曝光率和删失延迟；绝不把没有样本当 dropout 检测成功。"""
++def _boundary_audit(event):
++    """以秒输出该事件两端闭窗口；未知不确定度与空终点保持 NA，零宽不排除。"""
++    uncert = _number(event.get("aligned_time_uncert_ms"))
++    width = uncert / 1000 if math.isfinite(uncert) and uncert >= 0 else NAN
++    audit = {"boundary_half_width_s": width}
++    for side in ("start", "end"):
++        endpoint = event[side + "_s"]
++        for edge, sign in (("start", -1), ("end", 1)):
++            # 按十进制秒运算，避免 1.4-0.2 的二进制误差漏掉恰在闭区间端点的采样。
++            audit[side + "_exclusion_" + edge + "_s"] = (
++                float(Decimal(str(endpoint)) + sign * Decimal(str(width)))
++                if endpoint is not None and math.isfinite(width) and width > 0 else NAN)
++    return audit
++
++
++def _boundary_windows(events):
++    """按站合并全部事件端点窗口，重叠只排除一次；不从首尾事件推断轮界。"""
++    windows = {}
++    for event in events:
++        audit = _boundary_audit(event)
++        for side in ("start", "end"):
++            left, right = (audit[side + "_exclusion_" + edge + "_s"] for edge in ("start", "end"))
++            if math.isfinite(left):
++                windows.setdefault(event["anchor_id"], []).append((left, right))
++    for anchor, intervals in windows.items():
++        merged = []
++        for left, right in sorted(intervals):
++            if merged and left <= merged[-1][1]:
++                merged[-1] = (merged[-1][0], max(merged[-1][1], right))
++            else:
++                merged.append((left, right))
++        windows[anchor] = merged
++    return windows
++
++
++def _in_boundary(timestamp, intervals):
++    return any(left <= timestamp <= right for left, right in intervals)
++
++
++def _known_uncertainty(events):
++    """legacy 的 None 不是零；完整敏感性必须知道清单中每一条事件的不确定度。"""
++    return all(math.isfinite(_number(e.get("aligned_time_uncert_ms"))) and
++               _number(e.get("aligned_time_uncert_ms")) >= 0 for e in events)
++
++
++def _fresh_available(row):
++    return (_boolean(row.get("available")) and _boolean(row.get("fresh"))
++            and row.get("availability") != "STALE")
++
++
++def _exposure_metrics(diag, events, event_type=None):
++    """完整事件清单定义正常补集；类型切片只限制异常/缺测分子，不把别类故障当正常。"""
++    counts = dict.fromkeys(EXPOSURE_COUNTS, 0)
++    for row in diag:
++        kinds = {e["event_type"] for e in events
++                 if e["anchor_id"] == row["anchor_id"] and _active(e, row["timestamp_s"])}
++        selected = kinds if event_type is None else kinds & {event_type}
++        in_scope = event_type is None or bool(selected)
++        available, fresh = _boolean(row.get("available")), _fresh_available(row)
++        if not available and in_scope:
++            counts["missing_sample_count"] += 1
++            counts["bias_occlusion_missing_sample_count"] += bool(selected & ANOMALOUS_TYPES)
++            counts["dropout_missing_sample_count"] += bool(selected & AVAILABILITY_FAULTS)
++            counts["availability_fault_missing_sample_count"] += bool(selected & AVAILABILITY_FAULTS)
++        if in_scope and (row.get("availability") == "STALE" or (available and not _boolean(row.get("fresh")))):
++            counts["stale_sample_count"] += 1
++        if fresh:
++            submitted = _boolean(row.get("submitted"))
++            if not kinds:
++                counts["normal_exposure_count"] += 1
++                counts["normal_rejected_count"] += not submitted
++            elif selected & ANOMALOUS_TYPES:
++                counts["anomalous_exposure_count"] += 1
++                counts["anomalous_submitted_count"] += submitted
++    counts["normal_false_rejection_rate"] = _ratio(counts["normal_rejected_count"], counts["normal_exposure_count"])
++    counts["anomalous_admission_rate"] = _ratio(counts["anomalous_submitted_count"], counts["anomalous_exposure_count"])
++    return counts
++
++
++def _summarize_event_rows(summary, event_rows):
++    """仅平均观察到且非左删失的延迟，保持物理未恢复和算法删失为不同计数。"""
++    summary["event_count"] = len(event_rows)
++    summary["unrecovered_event_count"] = sum(e["unrecovered_event_count"] for e in event_rows)
++    for flag in CENSOR_FLAGS:
++        summary[flag + "_count"] = sum(e[flag] for e in event_rows)
++    for field in DELAY_FIELDS:
++        summary[field] = _mean(e[field] for e in event_rows)
++
++
++def _event_metrics(methods, schedule, scored, diagnostics, anchors, events, unavailable_reason, config,
++                   *, variant="boundary_excluded", selected_events=None, exposure_type=None):
++    """只过滤评价诊断，不改算法输出；全部事件参与边界与异常分类，selected_events 仅选报告对象。"""
+     settings = config.get("evaluation", {})
+     threshold = _number(settings.get("error_recovery_threshold_m", 0.50))
+     consecutive = settings.get("error_recovery_consecutive", 3)
+     if not math.isfinite(threshold) or threshold < 0 or isinstance(consecutive, bool) or not isinstance(consecutive, int) or consecutive < 1:
+         raise ValueError("Invalid evaluation error-recovery threshold or consecutive frame count")
+-    log_start = schedule[0].timestamp_s if schedule else NAN
+-    log_end = schedule[-1].timestamp_s if schedule else NAN
++    selected_events = events if selected_events is None else selected_events
++    known = _known_uncertainty(events)
++    windows = _boundary_windows(events) if variant == "boundary_excluded" and known else {}
++    all_windows = [interval for intervals in windows.values() for interval in intervals]
+     result = []
+     for method in methods:
+-        diag = [r for r in diagnostics if r["method"] == method]
++        raw_diag = [r for r in diagnostics if r["method"] == method]
++        diag = [r for r in raw_diag if not _in_boundary(r["timestamp_s"], windows.get(r["anchor_id"], []))]
++        policy = dict(evaluation_variant=variant, sensitivity_status="available" if events and known else "unavailable")
+         summary = dict.fromkeys(EVENT_FIELDS, NAN)
+-        summary.update(record_type="summary", method=method, event_id="", anchor_id="ALL", event_type="ALL",
++        summary.update(policy, record_type="summary", method=method, event_id="", anchor_id="ALL", event_type="ALL",
+                        independent_truth=bool(events), status="available" if events else "NA", reason=unavailable_reason,
+-                       diagnostic_missing_rows=len(schedule) * len(anchors) - len(diag))
++                       boundary_excluded_sample_count=len(raw_diag) - len(diag),
++                       diagnostic_missing_rows=len(schedule) * len(anchors) - len(raw_diag))
+         if not events:
+             result.append(summary)
+             continue
+-        for field in ("normal_exposure_count", "normal_rejected_count", "anomalous_exposure_count", "anomalous_submitted_count", "missing_sample_count", "stale_sample_count", "bias_occlusion_missing_sample_count", "dropout_missing_sample_count"):
+-            summary[field] = 0
+-        # 正常曝光是外部完整事件清单的补集，不是健康机自己的 NORMAL 状态。
+-        for row in diag:
+-            active = [e for e in events if e["anchor_id"] == row["anchor_id"] and _active(e, row["timestamp_s"])]
+-            kinds = {e["event_type"] for e in active}
+-            available, fresh = _boolean(row.get("available")), _boolean(row.get("fresh"))
+-            if not available:
+-                summary["missing_sample_count"] += 1
+-                summary["bias_occlusion_missing_sample_count"] += bool(kinds & {"bias", "occlusion"})
+-                summary["dropout_missing_sample_count"] += "dropout" in kinds
+-            if row.get('availability') == 'STALE' or (available and not fresh):
+-                summary["stale_sample_count"] += 1
+-            if fresh and available:
+-                submitted = _boolean(row.get("submitted"))
+-                if not active:
+-                    summary["normal_exposure_count"] += 1
+-                    summary["normal_rejected_count"] += not submitted
+-                elif kinds & {"bias", "occlusion"}:
+-                    summary["anomalous_exposure_count"] += 1
+-                    summary["anomalous_submitted_count"] += submitted
+-        summary["normal_false_rejection_rate"] = _ratio(summary["normal_rejected_count"], summary["normal_exposure_count"])
+-        summary["anomalous_admission_rate"] = _ratio(summary["anomalous_submitted_count"], summary["anomalous_exposure_count"])
++        summary.update(_exposure_metrics(diag, events, exposure_type))
+         event_rows = []
+-        for event in events:
++        for event in selected_events:
+             start, end = event["start_s"], event["end_s"]
+-            anchor_diag = [r for r in diag if r["anchor_id"] == event["anchor_id"]]
++            round_start, round_end = event.get("round_start_s"), event.get("round_end_s")
++            # 显式轮界也约束全局逐事件延迟，不能借下一轮的正常状态/GT 帧证明本轮恢复。
++            event_schedule = [a for a in schedule if round_start is None or round_start <= a.timestamp_s < round_end]
++            log_start = event_schedule[0].timestamp_s if event_schedule else NAN
++            log_end = event_schedule[-1].timestamp_s if event_schedule else NAN
++            anchor_diag = [r for r in diag if r["anchor_id"] == event["anchor_id"]
++                           and (round_start is None or round_start <= r["timestamp_s"] < round_end)
++                           and _fresh_available(r)]
+             entry = dict.fromkeys(EVENT_FIELDS, NAN)
+-            entry.update(event, record_type="event", method=method, independent_truth=True, status="available", reason="",
++            entry.update(event)
++            entry.update(policy, record_type="event", method=method, independent_truth=True, status="available", reason="",
+                          end_s=end if end is not None else NAN, left_censored=bool(start < log_start),
+                          recovery_left_censored=bool(end is not None and end < log_start),
+                          end_truncated=bool(end is not None and end > log_end), unrecovered_event_count=int(end is None))
++            entry.update(_boundary_audit(event))
+             if end is None:
+                 entry["reason"] = "Physical event unrecovered: no end annotation; post-end recovery is right-censored."
+             elif end > log_end:
+@@ -376,12 +471,12 @@
+             entry.update(zip(("readmission_delay_s", "readmission_censored", "readmission_observed_followup_s"), readmission))
+             run, run_start, confirmation = 0, NAN, NAN
+             if end is not None:
+-                # 遍历完整调度，而非只遍历有效帧；预测、无效、缺 GT 和缺输出均打断连续恢复。
+-                for attempt in schedule:
++                # 任何站的事件边界帧必须打断连续 GT 恢复，不能简单跳过再拼接。
++                for attempt in event_schedule:
+                     if attempt.timestamp_s < end:
+                         continue
+                     row = scored[(method, str(attempt.attempt_id))]
+-                    if row["gt_scored"] and row["error_m"] <= threshold:
++                    if not _in_boundary(attempt.timestamp_s, all_windows) and row["gt_scored"] and row["error_m"] <= threshold:
+                         if run == 0:
+                             run_start = attempt.timestamp_s
+                         run += 1
+@@ -395,14 +490,66 @@
+             entry["error_recovery_confirmation_s"] = confirmation
+             entry["error_recovery_run_start_s"] = run_start if math.isfinite(confirmation) else NAN
+             event_rows.append(entry)
+-        summary["event_count"] = len(events)
+-        summary["unrecovered_event_count"] = sum(e["end_s"] is None for e in events)
+-        for flag in ("left_censored", "end_truncated", "isolation_censored", "readmission_censored", "error_recovery_censored"):
+-            summary[flag + "_count"] = sum(e[flag] for e in event_rows)
+-        # 均值仅描述观察到且非左删失的延迟；报告同时展示删失数，不做生存分析或显著性宣称。
+-        for field in ("isolation_delay_s", "readmission_delay_s", "error_recovery_time_s"):
+-            summary[field] = _mean(e[field] for e in event_rows)
++        _summarize_event_rows(summary, event_rows)
++        for entry in [summary] + event_rows:
++            if not known:
++                entry["reason"] = "; ".join(filter(None, [entry["reason"], "sensitivity unavailable: time_uncertainty_unavailable (legacy unknown is not zero)"]))
++                if variant == "boundary_excluded":
++                    # 未知窗口不能伪装成零；对照表保留标注但不声称已计算该变体。
++                    entry["status"] = "NA"
++                    for field in EXPOSURE_FIELDS + DELAY_FIELDS + tuple(f + "_count" for f in CENSOR_FLAGS):
++                        entry[field] = NAN
++                    for field in CENSOR_FLAGS + ("recovery_left_censored", "boundary_excluded_sample_count",
++                            "isolation_observed_followup_s", "readmission_observed_followup_s",
++                            "error_recovery_observed_followup_s", "error_recovery_run_start_s", "error_recovery_confirmation_s"):
++                        entry[field] = NAN
+         result.extend([summary] + event_rows)
++    return result
++
++
++def _round_metrics(methods, schedule, scored, diagnostics, anchors, events, config, variant, event_rows, round_scopes=()):
++    """每轮及每类汇总；无轮界的多轮只聚合事件级统计，绝不伪造曝光分母。"""
++    sessions = {e.get("session_id", "") for e in events}
++    declared = {(s["session_id"], s["round_id"]): s for s in round_scopes if s["session_id"] in sessions}
++    scopes = sorted({(e.get("session_id", ""), e.get("round_id", "")) for e in events} | set(declared))
++    result = []
++    for session, round_id in scopes:
++        selected = [e for e in events if (e.get("session_id", ""), e.get("round_id", "")) == (session, round_id)]
++        bounds = {(e.get("round_start_s"), e.get("round_end_s")) for e in selected}
++        if (session, round_id) in declared:
++            scope = declared[(session, round_id)]
++            bounds.add((scope["round_start_s"], scope["round_end_s"]))
++        if len(bounds) != 1:
++            raise ValueError("Conflicting explicit bounds within an event round")
++        start, end = bounds.pop()
++        explicit = start is not None and end is not None
++        source = "explicit_context" if explicit else ("whole_observed_session" if len(scopes) == 1 else "round_bounds_unavailable")
++        round_schedule = [a for a in schedule if not explicit or start <= a.timestamp_s < end]
++        ids = {str(a.attempt_id) for a in round_schedule}
++        round_diag = [r for r in diagnostics if r["attempt_id"] in ids]
++        for kind in ["ALL"] + sorted({e["event_type"] for e in selected}):
++            typed = [e for e in selected if kind == "ALL" or e["event_type"] == kind]
++            if source == "round_bounds_unavailable":
++                summaries = []
++                for method in methods:
++                    summary = dict.fromkeys(EVENT_FIELDS, NAN)
++                    # 只能复用同轮逐事件结果，不能复用全局曝光分母作为本轮分母。
++                    entries = [r for r in event_rows if r["record_type"] == "event" and r["method"] == method
++                               and (r.get("session_id", ""), r.get("round_id", "")) == (session, round_id)
++                               and (kind == "ALL" or r["event_type"] == kind)]
++                    _summarize_event_rows(summary, entries)
++                    summary.update(method=method, independent_truth=True, status="partial", reason="round_bounds_unavailable",
++                                   evaluation_variant=variant, sensitivity_status="available" if _known_uncertainty(events) else "unavailable")
++                    summaries.append(summary)
++            else:
++                summaries = [r for r in _event_metrics(methods, round_schedule, scored, round_diag, anchors, events, "", config,
++                             variant=variant, selected_events=typed, exposure_type=None if kind == "ALL" else kind)
++                             if r["record_type"] == "summary"]
++            for summary in summaries:
++                summary.update(record_type="round_summary" if kind == "ALL" else "round_type_summary",
++                               event_type=kind, event_id="", anchor_id="ALL", session_id=session, round_id=round_id,
++                               round_scope_source=source, round_start_s=start, round_end_s=end)
++                result.append(summary)
+     return result
+ 
+ 
+@@ -484,14 +631,15 @@
+     axes[3].legend(handles + [Line2D([], [], color="gray", ls="--")], labels + ["sqrt(5.991 × max eigenvalue(P))"], ncol=6, fontsize=7)
+     end = schedule[-1].timestamp_s if schedule else origin
+     # 只用独立清单着色；历史 phase、缺测、健康状态均不是物理事件真值。
+-    event_colors = {"bias": "#ebbf58", "occlusion": "#cf7aa3", "dropout": "#9f9f9f"}
++    event_colors = {"bias": "#ebbf58", "occlusion": "#cf7aa3", "dropout": "#9f9f9f",
++                    "stop_tx": "#e08051", "power_off": "#795548", "comm_drop": "#548dc0", "node_reboot": "#8e6ab8"}
+     for event in events:
+         start = max(origin, event["start_s"])
+         stop = min(end, event["end_s"] if event["end_s"] is not None else end)
+         if stop > start:
+             axes[0].axvspan(start - origin, stop - origin, color=event_colors[event["event_type"]], alpha=0.12)
+     if events:
+-        axes[0].text(0.5, 0.98, "Shading: independently supplied bias / occlusion / dropout events", transform=axes[0].transAxes, va="top", ha="center", fontsize=6)
++        axes[0].text(0.5, 0.98, "Shading: independent physical events (occlusion / bias / availability faults)", transform=axes[0].transAxes, va="top", ha="center", fontsize=6)
+     else:
+         axes[0].text(0.5, 0.98, "No independent operation events available: no event shading", transform=axes[0].transAxes, va="top", ha="center", fontsize=6)
+     for axis in axes:
+@@ -571,19 +719,29 @@
+     for row in summaries:
+         if row["point_id"] == "ALL":
+             lines.append("| " + " | ".join(text(row[k]) for k in columns) + " |")
+-    lines += ["", "## Independent event metrics / 独立事件评价", event_reason or "11-column events supplied; every confirm_source and explicit session/clock/anchor mapping were verified.",
++    lines += ["", "## Independent event metrics / 独立事件评价", event_reason or "Independent event annotations supplied; source validation and clock mapping are performed only by the evaluator.",
++              "- 主结果自动采用 boundary_excluded：按站将全部事件起点和非空终点 ± aligned_time_uncert_ms/1000 的闭窗口取并集，重叠不重复计数。"
++              "仅剔除该站评价诊断，不删除调度、算法结果或定位误差；零不确定度不剔除精确端点。event_sensitivity.csv 保留 nominal 与 boundary_excluded 完整对照。"
++              "legacy 未知不确定度不当作零：主结果保留 nominal，敏感性标记 unavailable，排除变体指标为 NA。",
++              "- event_round_metrics.csv 按 session_id/round_id 和精确 event_type 汇总。explicit_context 轮界按 [start,end) 切完整调度并限制逐事件恢复；"
++              "单轮无轮界声明 whole_observed_session；多轮无轮界只聚合事件计数、删失和延迟，曝光分母/率为 NA，reason=round_bounds_unavailable。"
++              "任何类型汇总仍以全部事件定义正常补集，不能把另一类型或另一轮事件当正常。类型行的正常基线共享，不能跨类型相加。" ,
+               "- Historical data supplies no independently established physical events. Missing ranges or historical labels never create events. "
+               "Unverified confirm_source disables the entire event evaluation; MANUAL_BTN, VIDEO_REVIEW and EXTERNAL_TRIGGER are independent declarations, not automatic physical certification. SYNTHETIC is allowed only for explicitly synthetic replay evidence.",
+               "- Exposure is a fresh AND available diagnostic sample. Normal exposure is outside all annotated event intervals for its anchor "
+               "(assumes the supplied independent event inventory is exhaustive). Normal false rejection = not submitted / normal exposure, "
+               "irrespective of algorithm state. Anomalous admission = submitted / bias-or-occlusion exposure only. Overlaps count each sample once. "
+-              "Missing and stale samples are reported separately, not used as detection misses. Dropout miss rate is always NA; absent samples cannot establish it.",
+-              "- PC microseconds are converted by (timestamp_pc_us - timestamp_origin_pc_us)/1e6 only with explicit --event-context matched to replay boot and origin. Target indices are one-based (1=BS1), unlike device bs_idx. Events occupy [start_s, end_s). Time uncertainty is preserved, not subtracted from nominal delays. "
+-              "Empty end means no confirmed physical end, not an inferred ending at file close. Isolation latency ends at the first ISOLATED during the event. "
+-              "Readmission ends at the first submitted PROBATION/NORMAL at or after the physical end.",
++              "Missing and stale samples are reported separately, never successful detection/recovery hits. Dropout miss rate is always NA; absent samples cannot establish it. "
++              "STOP_TX/POWER_OFF/COMM_DROP/NODE_REBOOT and legacy DROPOUT are availability faults, not bias/occlusion anomalous admission. "
++              "dropout_missing_sample_count and availability_fault_missing_sample_count include all availability faults; round type summaries retain exact categories.",
++              "- PC microseconds are converted by (timestamp_pc_us - timestamp_origin_pc_us)/1e6 only with explicit --event-context matched to replay boot and origin. Target indices are one-based (1=BS1), unlike device bs_idx. Events occupy [start_s, end_s). "
++              "Latency retains nominal origins, but boundary_excluded hits must lie outside the automatic windows. "
++              "Empty end means no confirmed physical end, not an inferred ending at file close. Isolation latency ends at the first fresh available ISOLATED during the event. "
++              "Readmission ends at the first fresh available submitted PROBATION/NORMAL at or after the physical end.",
+               "- Error recovery requires evaluation.error_recovery_consecutive successive scheduled GT-scored VALID_ABS frames "
+               "with error <= evaluation.error_recovery_threshold_m. The reported time is the confirming frame timestamp minus end_s; "
+-              "run-start and confirmation timestamps are also retained. INVALID, prediction-only, missing output and missing GT break the run.",
++              "run-start and confirmation timestamps are also retained. INVALID, prediction-only, missing output and missing GT break the run. "
++              "In boundary_excluded evaluation, a frame inside ANY anchor's event-boundary window also breaks (never merely skips) the consecutive run.",
+               "- Missing detections/recoveries are right-censored: delay is NaN, never zero; *_observed_followup_s is observed seconds "
+               "until a hit or observation/event end. Event ends beyond the log are truncated. Empty ends have no post-end observation "
+               "(followup 0, delay NA); unrecovered_event_count counts such physical events. *_censored_count counts unresolved algorithm endpoints. "
+@@ -599,11 +757,13 @@
+               "It returns the same summary dictionaries written to metrics.csv. No annotation file is auto-discovered.",
+               "- historical_directory: original frames_complete.csv plus frames_incomplete.csv; only reconstructed_candidate_cycle_id, point_id, phase are consumed.",
+               '- truth_path / --gt: CSV attempt_id,x_m,y_m or .json {"samples":[{"attempt_id":"7:1","x_m":-5.0,"y_m":3.0}]} (also a plain sample array). JSON requires exactly these sample fields, known unique string IDs and finite numeric coordinates; malformed/unknown IDs are rejected. Missing known IDs have no aligned truth, without interpolation. Historical uncertain-phase exclusions still apply when historical labels are supplied.',
+-              "- events_path / --events: exactly event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes. Types OCCLUSION/BIAS/DROPOUT; empty end means unrecovered. UTF-8, integer PC Unix microseconds, one-based BS index, explicit hex address. --event-context provides session_id,round_id,timestamp_origin_pc_us,timestamp_origin_us,boot_id,anchor_addresses,alignment_source,alignment_uncert_ms as one object or an array of explicit round contexts within one session. Missing alignment is an error, never guessed from first events, directory names or device timestamps. Old P03 point logs require explicit conversion.",
++              "- events_path / --events: exactly event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes. Types OCCLUSION/STOP_TX/POWER_OFF/COMM_DROP/NODE_REBOOT, with BIAS/DROPOUT compatibility; empty end means unrecovered. UTF-8, integer PC Unix microseconds, one-based BS index, explicit hex address. --event-context provides session_id,round_id,timestamp_origin_pc_us,timestamp_origin_us,boot_id,anchor_addresses,alignment_source,alignment_uncert_ms as one object or an array of explicit round contexts within one session; optional paired round_start_ts_pc_us/round_end_ts_pc_us explicitly bound each round. Round bounds are never inferred from first/last events. Missing alignment is an error, never guessed from first events, directory names or device timestamps. Old P03 point logs require explicit conversion.",
+               "- scored_frames.csv: original row columns + point/phase, GT source/eligibility, errors, NEES/ellipse coverage, radial bound, common_valid and missing_output. Predictions are not scored.",
+               "- metrics.csv: one row per method × method_valid/common_valid × ALL/historical point; explicit schedule denominators, separate validity/GT/NEES counts and error statistics.",
+               "- event_metrics.csv: record_type summary/event; exposure numerators/denominators, rates, physical-event counts, "
+-              "per-endpoint delay/censored/observed_followup_s, left_censored/end_truncated flags. Inapplicable numerical cells are NaN (NA), not zeros.",
++              "per-endpoint delay/censored/observed_followup_s, left_censored/end_truncated flags, evaluation_variant, boundary_half_width_s and start/end exclusion endpoints. Inapplicable numerical cells are NaN (NA), not zeros.",
++              "- event_sensitivity.csv: complete summary/event records for nominal and boundary_excluded; unknown legacy uncertainty marks excluded metrics NA.",
++              "- event_round_metrics.csv: round_summary (ALL) and round_type_summary (exact type), with round_scope_source, explicit bounds or unavailable exposure denominators.",
+               "- timeline.png: four shared seconds-since-start axes: H2 health/state and independent-event shading; actual weights/R inflation; geometry and guards; method errors and ellipse radial bounds. "
+               "Truth gaps remain gaps. Infinite excluded R is not plotted as finite inflation.",
+               "- metadata.json: caller metadata plus evaluation policy, source paths/SHA256, effective recovery settings and schema; nonfinite JSON numbers are null.",
+@@ -670,14 +830,23 @@
+     for (_, key), row in scored.items():
+         row["common_valid"] = key in common
+     summaries = _summaries(methods, schedule, scored, truth, common)
+-    event_rows = _event_metrics(methods, schedule, scored, clean_diagnostics, anchors, events, event_reason, config)
+-    for row in summaries + event_rows:
++    # 未知 legacy 不确定度只保留 nominal 主结果；NA 对照行明确说明无法计算窗口。
++    nominal = _event_metrics(methods, schedule, scored, clean_diagnostics, anchors, events, event_reason, config, variant="nominal")
++    excluded = _event_metrics(methods, schedule, scored, clean_diagnostics, anchors, events, event_reason, config, variant="boundary_excluded")
++    variant = "boundary_excluded" if _known_uncertainty(events) else "nominal"
++    event_rows = excluded if variant == "boundary_excluded" else nominal
++    sensitivity_rows = nominal + excluded
++    round_scopes = load_round_scopes(event_context_path, metadata, anchors) if event_context_path is not None and events else []
++    round_rows = _round_metrics(methods, schedule, scored, clean_diagnostics, anchors, events, config, variant, event_rows, round_scopes)
++    for row in summaries + sensitivity_rows + round_rows:
+         row.update(config_hash=metadata.get('config_hash', ''), input_hash=metadata.get('input_hash', ''))
+     output = Path(output_dir)
+     output.mkdir(parents=True, exist_ok=True)
+     _write_csv(output / "scored_frames.csv", SCORE_FIELDS, scored.values())
+     _write_csv(output / "metrics.csv", METRIC_FIELDS, summaries)
+     _write_csv(output / "event_metrics.csv", EVENT_FIELDS, event_rows)
++    _write_csv(output / "event_sensitivity.csv", EVENT_FIELDS, sensitivity_rows)
++    _write_csv(output / "event_round_metrics.csv", EVENT_FIELDS, round_rows)
+     _write_timeline(output / "timeline.png", methods, schedule, scored, clean_diagnostics, anchors, events, config)
+     _write_report(output / "report.md", summaries, event_rows, event_reason, methods, config, metadata)
+     evaluation_metadata = {
+@@ -689,7 +858,14 @@
+         "event_context_file": _source_record(event_context_path),
+         "events_csv_schema": list(EVENT_CSV_FIELDS),
+         "event_clock_policy": "explicit PC origin paired with replay timestamp_origin_us and boot_id; no inferred alignment",
+-        "event_uncertainty_policy": "aligned_time_uncert_ms = time_uncert_ms + alignment_uncert_ms; latency uses nominal endpoints, not uncertainty-corrected estimates",
++        "event_uncertainty_policy": "自动以 aligned_time_uncert_ms = time_uncert_ms + alignment_uncert_ms 为半宽，按站合并所有起点/非空终点的闭窗口并排除诊断；零宽不排除端点。延迟仍以 nominal 起止时间计算；GT 连续恢复在任何站边界帧打断。",
++        "event_evaluation_variant": variant,
++        "event_sensitivity_available": bool(events) and _known_uncertainty(events),
++        "event_legacy_policy": "未知不确定度不是零：保留 nominal 指标，boundary_excluded 为 NA，sensitivity unavailable；不反推轮界。",
++        "event_round_policy": "explicit_context 按 [start,end) 切完整调度并限制恢复；单轮缺界 whole_observed_session；多轮缺界 round_bounds_unavailable，所有曝光分母/率 NA。类型汇总仍用全部事件定义正常补集。",
++        "event_round_scopes": [{key: r[key] for key in ("session_id", "round_id", "round_start_s", "round_end_s", "round_scope_source")}
++                               for r in round_rows if r["record_type"] == "round_summary" and r["method"] == methods[0]],
++        "event_availability_fault_types": sorted(AVAILABILITY_FAULTS),
+         "historical_files": [_source_record(Path(historical_directory) / name) for name in ("frames_complete.csv", "frames_incomplete.csv")] if historical_directory is not None else [],
+         "independent_events_enabled": bool(events), "event_metrics_reason": event_reason,
+         "physical_event_count": len(events), "physically_unrecovered_count": sum(e["end_s"] is None for e in events),
+@@ -698,7 +874,8 @@
+         "error_recovery_threshold_m": config.get("evaluation", {}).get("error_recovery_threshold_m", 0.50),
+         "error_recovery_consecutive": config.get("evaluation", {}).get("error_recovery_consecutive", 3),
+         "corridor_direction_xy": corridor.tolist() if corridor is not None else None,
+-        "schemas": {"scored_frames.csv": SCORE_FIELDS, "metrics.csv": METRIC_FIELDS, "event_metrics.csv": EVENT_FIELDS},
++        "schemas": {"scored_frames.csv": SCORE_FIELDS, "metrics.csv": METRIC_FIELDS, "event_metrics.csv": EVENT_FIELDS,
++                    "event_sensitivity.csv": EVENT_FIELDS, "event_round_metrics.csv": EVENT_FIELDS},
+     }
+     payload = dict(metadata)
+     payload["evaluation"] = evaluation_metadata
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py
+@@ -13,7 +13,7 @@
+     'target_bs_addr', 'start_ts_pc_us', 'end_ts_pc_us', 'confirm_source',
+     'time_uncert_ms', 'notes',
+ )
+-EVENT_TYPES = {'OCCLUSION', 'BIAS', 'DROPOUT'}
++EVENT_TYPES = {'OCCLUSION', 'STOP_TX', 'POWER_OFF', 'COMM_DROP', 'NODE_REBOOT', 'BIAS', 'DROPOUT'}
+ INDEPENDENT_SOURCES = {'MANUAL_BTN', 'VIDEO_REVIEW', 'EXTERNAL_TRIGGER'}
+ 
+ 
+@@ -54,7 +54,7 @@
+             if not row[field] or any(ord(c) < 32 for c in row[field]):
+                 raise ValueError(f'{field} must be nonempty text without control characters')
+         if row['event_type'] not in EVENT_TYPES:
+-            raise ValueError('event_type must be OCCLUSION, BIAS or DROPOUT')
++            raise ValueError('event_type must be one of: ' + ', '.join(sorted(EVENT_TYPES)))
+         idx = integer(row['target_bs_idx'], 'target_bs_idx', minimum=1, maximum=255)
+         addr = address(row['target_bs_addr'])
+         start = integer(row['start_ts_pc_us'], 'start_ts_pc_us', minimum=1)
+@@ -108,10 +108,9 @@
+     return json.loads(Path(path).read_text(encoding='utf-8-sig'), object_pairs_hook=unique)
+ 
+ 
+-def align_events(rows, context_path, metadata, anchors):
++def _context_mappings(context_path, metadata, anchors):
+     if context_path is None:
+         raise ValueError('PC event timestamps require --event-context; device-to-PC clock alignment is never inferred')
+-    rows = validate_rows(rows)
+     payload = read_json(context_path)
+     contexts = payload if isinstance(payload, list) else [payload]
+     fields = {'session_id', 'round_id', 'timestamp_origin_pc_us', 'timestamp_origin_us', 'boot_id',
+@@ -119,9 +118,10 @@
+     if not contexts:
+         raise ValueError('event-context requires at least one explicit session/round context')
+     mappings = {}
++    bounds_fields = {'round_start_ts_pc_us', 'round_end_ts_pc_us'}
+     for context in contexts:
+-        if not isinstance(context, dict) or set(context) != fields:
+-            raise ValueError('event-context requires exactly: ' + ','.join(sorted(fields)))
++        if not isinstance(context, dict) or set(context) not in (fields, fields | bounds_fields):
++            raise ValueError('event-context requires exactly: ' + ','.join(sorted(fields)) + '; optional paired round_start_ts_pc_us/round_end_ts_pc_us')
+         for key in ('session_id', 'round_id', 'alignment_source'):
+             if (not isinstance(context[key], str) or not context[key].strip()
+                     or context[key] != context[key].strip() or any(ord(c) < 32 for c in context[key])):
+@@ -141,7 +141,31 @@
+         scope = (context['session_id'], context['round_id'])
+         if scope in mappings:
+             raise ValueError('Duplicate event-context session/round')
+-        mappings[scope] = (pc_origin, clock_uncert, parsed_addresses)
++        bounds = None
++        if bounds_fields <= set(context):
++            start = integer(context['round_start_ts_pc_us'], 'round_start_ts_pc_us', minimum=1)
++            end = integer(context['round_end_ts_pc_us'], 'round_end_ts_pc_us', minimum=1)
++            if end <= start:
++                raise ValueError('Round end must follow round start')
++            bounds = ((start - pc_origin) / 1e6, (end - pc_origin) / 1e6)
++        mappings[scope] = (pc_origin, clock_uncert, parsed_addresses, bounds)
++    bounded = sorted((scope[0], item[3][0], item[3][1]) for scope, item in mappings.items() if item[3] is not None)
++    for left, right in zip(bounded, bounded[1:]):
++        if left[0] == right[0] and left[2] > right[1]:
++            raise ValueError('Explicit round intervals overlap')
++    return mappings
++
++
++def load_round_scopes(context_path, metadata, anchors):
++    return [dict(session_id=scope[0], round_id=scope[1],
++                 round_start_s=item[3][0] if item[3] is not None else None,
++                 round_end_s=item[3][1] if item[3] is not None else None)
++            for scope, item in _context_mappings(context_path, metadata, anchors).items()]
++
++
++def align_events(rows, context_path, metadata, anchors):
++    rows = validate_rows(rows)
++    mappings = _context_mappings(context_path, metadata, anchors)
+     if len({row['session_id'] for row in rows}) > 1:
+         raise ValueError('Mixed event sessions require separately aligned replays')
+     events = []
+@@ -149,7 +173,7 @@
+         scope = (row['session_id'], row['round_id'])
+         if scope not in mappings:
+             raise ValueError('Event session_id/round_id differs from event-context; provide every round explicitly')
+-        pc_origin, clock_uncert, parsed_addresses = mappings[scope]
++        pc_origin, clock_uncert, parsed_addresses, bounds = mappings[scope]
+         anchor = 'BS' + str(int(row['target_bs_idx']))
+         if anchor not in parsed_addresses or address(row['target_bs_addr']) != parsed_addresses[anchor]:
+             raise ValueError('Unknown or mismatched event target index/address')
+@@ -158,12 +182,191 @@
+                      start_s=(int(row['start_ts_pc_us']) - pc_origin) / 1e6,
+                      end_s=(int(row['end_ts_pc_us']) - pc_origin) / 1e6 if row['end_ts_pc_us'] else None,
+                      aligned_time_uncert_ms=float(nonnegative(row['time_uncert_ms'], 'time_uncert_ms') + clock_uncert))
++        if bounds is not None:
++            if not bounds[0] <= event['start_s'] < bounds[1] or (event['end_s'] is not None and event['end_s'] > bounds[1]):
++                raise ValueError('Event lies outside its explicitly declared round')
++            event.update(round_start_s=bounds[0], round_end_s=bounds[1])
+         events.append(event)
+     synthetic = metadata.get('evidence', '').startswith('DETERMINISTIC_SYNTHETIC')
+     trusted = INDEPENDENT_SOURCES | ({'SYNTHETIC'} if synthetic else set())
+     if any(row['confirm_source'] not in trusted for row in rows):
+         return [], 'Event metrics disabled: independent confirm_source required for EVERY row; SYNTHETIC requires synthetic replay evidence.'
+     return events, ''
++
++
++ALIASES = {
++    'id': 'event_id', 'session': 'session_id', 'round': 'round_id', 'type': 'event_type',
++    'event': 'event_type', 'target_idx': 'target_bs_idx', 'anchor_idx': 'target_bs_idx',
++    'anchor_addr': 'target_bs_addr', 'bs_addr': 'target_bs_addr',
++    'target_anchor': 'anchor_id', 'target_bs': 'anchor_id',
++    'start_us': 'start_ts_pc_us', 'end_us': 'end_ts_pc_us',
++    'start_pc_us': 'start_ts_pc_us', 'end_pc_us': 'end_ts_pc_us',
++    'source': 'confirm_source', 'uncertainty_ms': 'time_uncert_ms',
++    'time_uncertainty_ms': 'time_uncert_ms', 'note': 'notes',
++}
++
++
++def _legacy_seconds(value, field):
++    try:
++        result = Decimal(value)
++    except InvalidOperation as exc:
++        raise ValueError('Invalid legacy seconds: ' + field) from exc
++    if not result.is_finite() or abs(result) > Decimal('1e12'):
++        raise ValueError('Invalid legacy seconds: ' + field)
++    return result
++
++
++def load_evaluation_events(path, context_path, metadata, anchors):
++    with Path(path).open(newline='', encoding='utf-8-sig') as stream:
++        try:
++            reader = csv.DictReader(stream, strict=True)
++            columns = reader.fieldnames or []
++            raw = list(reader)
++        except csv.Error as exc:
++            raise ValueError('Malformed events.csv quoting') from exc
++    if columns == list(FIELDS):
++        rows = validate_rows(raw)
++        if not rows and context_path is None:
++            return [], ''
++        return align_events(rows, context_path, metadata, anchors)
++    if len(columns) != len(set(columns)) or any(None in row or None in row.values() for row in raw):
++        raise ValueError('Malformed legacy events header or row width')
++    renamed = [ALIASES.get(key, key) for key in columns]
++    if len(renamed) != len(set(renamed)):
++        raise ValueError('Conflicting event aliases for the same field')
++    extras = {'anchor_id', 'independent_truth', 'start_s', 'end_s', 'event_uncertainty_s',
++              'start_ts_pc_ms', 'end_ts_pc_ms'}
++    allowed = set(FIELDS) | extras
++    if not set(renamed) <= allowed or 'event_type' not in renamed:
++        raise ValueError('Unsupported event columns; P03 operation logs require convert-p03')
++    if 'time_uncert_ms' in renamed and 'event_uncertainty_s' in renamed:
++        raise ValueError('Conflicting uncertainty aliases/units')
++    relative = 'start_s' in renamed or 'end_s' in renamed
++    if relative and ({'start_s', 'end_s'} - set(renamed) or set(renamed) & {'start_ts_pc_us', 'end_ts_pc_us', 'start_ts_pc_ms', 'end_ts_pc_ms'}):
++        raise ValueError('Legacy relative seconds cannot be mixed with PC timestamps')
++    for prefix in ('start', 'end'):
++        if f'{prefix}_ts_pc_us' in renamed and f'{prefix}_ts_pc_ms' in renamed:
++            raise ValueError('Conflicting PC timestamp aliases/units')
++    if not relative and not ({'start_ts_pc_us', 'start_ts_pc_ms'} & set(renamed)):
++        raise ValueError('Events require PC timestamps or explicit legacy start_s/end_s')
++    if context_path is not None:
++        align_events([], context_path, metadata, anchors)
++    payload = read_json(context_path) if context_path is not None else None
++    contexts = payload if isinstance(payload, list) else [payload] if payload is not None else []
++    canonical, unknown_uncertainty, sources, identities = [], [], [], set()
++    for number, source in enumerate(raw, 1):
++        row = dict(zip(renamed, (source[key] for key in columns)))
++        context = None
++        if contexts:
++            matches = [item for item in contexts if all(not row.get(key) or item.get(key) == row[key] for key in ('session_id', 'round_id'))]
++            if len(matches) != 1:
++                raise ValueError('Legacy event must identify an unambiguous session/round context')
++            context = matches[0]
++        event = {field: row.get(field, '') for field in FIELDS}
++        event['event_id'] = row.get('event_id', str(number))
++        integer(event['event_id'], 'event_id', minimum=1)
++        for field in ('session_id', 'round_id'):
++            event[field] = row.get(field, context.get(field, '') if context else 'LEGACY_UNSPECIFIED')
++            if not event[field] or event[field] != event[field].strip() or any(ord(c) < 32 for c in event[field]):
++                raise ValueError('Malformed legacy ' + field)
++        key = (event['session_id'], event['round_id'], int(event['event_id']))
++        if key in identities:
++            raise ValueError('Duplicate legacy event identity')
++        identities.add(key)
++        kind = row['event_type'].upper()
++        if kind not in EVENT_TYPES:
++            raise ValueError('Unknown legacy event_type: ' + row['event_type'])
++        event['event_type'] = kind
++        anchor = row.get('anchor_id')
++        if anchor is not None:
++            if not re.fullmatch(r'BS[1-9][0-9]*', anchor):
++                raise ValueError('Legacy anchor_id must be a one-based BS label')
++            if event['target_bs_idx'] and integer(event['target_bs_idx'], 'target_bs_idx', minimum=1, maximum=255) != int(anchor[2:]):
++                raise ValueError('Legacy target index disagrees with anchor_id')
++            event['target_bs_idx'] = anchor[2:]
++        idx = integer(event['target_bs_idx'], 'target_bs_idx', minimum=1, maximum=255)
++        anchor = 'BS' + str(idx)
++        if anchor not in anchors:
++            raise ValueError('Unknown legacy anchor: ' + anchor)
++        if context:
++            mapped = context.get('anchor_addresses', {}).get(anchor)
++            if not mapped or (event['target_bs_addr'] and address(event['target_bs_addr']) != address(mapped)):
++                raise ValueError('Legacy target address disagrees with context')
++            event['target_bs_addr'] = event['target_bs_addr'] or mapped
++        elif event['target_bs_addr']:
++            raise ValueError('Legacy address cross-validation requires --event-context')
++        if 'independent_truth' in row:
++            if row['independent_truth'] not in {'0', '1'}:
++                raise ValueError('Legacy independent_truth requires 0 or 1')
++            if row['independent_truth'] == '0':
++                event['confirm_source'] = 'UNVERIFIED'
++            elif not event['confirm_source']:
++                event['confirm_source'] = 'LEGACY_INDEPENDENT_TRUTH'
++        if not event['confirm_source']:
++            raise ValueError('Legacy events require confirm_source or independent_truth')
++        if event['confirm_source'] != event['confirm_source'].strip() or any(ord(c) < 32 for c in event['confirm_source']):
++            raise ValueError('Malformed legacy confirm_source')
++        sources.append(event['confirm_source'])
++        if 'event_uncertainty_s' in row and row['event_uncertainty_s'] not in ('', 'UNKNOWN'):
++            event['time_uncert_ms'] = str(nonnegative(row['event_uncertainty_s'], 'event_uncertainty_s') * 1000)
++        unknown = event['time_uncert_ms'] in ('', 'UNKNOWN')
++        if not unknown:
++            nonnegative(event['time_uncert_ms'], 'time_uncert_ms')
++        unknown_uncertainty.append(unknown)
++        annotation = []
++        if 'event_id' not in row:
++            annotation.append('legacy_event_id_generated_from_row')
++        if not context:
++            annotation.append('legacy_address_and_session_binding_unverified')
++        if unknown:
++            annotation.append('legacy_time_uncertainty_unknown')
++        event['notes'] = ';'.join(filter(None, [event['notes'], *annotation]))
++        if relative:
++            start = _legacy_seconds(row['start_s'], 'start_s')
++            end = _legacy_seconds(row['end_s'], 'end_s') if row['end_s'] else None
++            if end is not None and end < start:
++                raise ValueError('Legacy end_s precedes start_s')
++            if context:
++                origin = integer(context['timestamp_origin_pc_us'], 'timestamp_origin_pc_us', minimum=1)
++                for field, seconds in (('start_ts_pc_us', start), ('end_ts_pc_us', end)):
++                    ticks = seconds * 1_000_000 if seconds is not None else None
++                    if ticks is not None and ticks != ticks.to_integral_value():
++                        raise ValueError('Legacy relative timestamp has sub-microsecond precision')
++                    event[field] = str(origin + int(ticks)) if ticks is not None else ''
++            else:
++                event.update(anchor_id=anchor, event_type=kind.lower(), start_s=float(start),
++                             end_s=float(end) if end is not None else None,
++                             time_uncert_ms='' if unknown else event['time_uncert_ms'],
++                             aligned_time_uncert_ms=None if unknown else float(Decimal(event['time_uncert_ms'])))
++        else:
++            for prefix in ('start', 'end'):
++                if f'{prefix}_ts_pc_ms' in row:
++                    value = row[f'{prefix}_ts_pc_ms']
++                    event[f'{prefix}_ts_pc_us'] = str(integer(value, f'{prefix}_ts_pc_ms', minimum=1) * 1000) if value else ''
++        canonical.append(event)
++    trusted = INDEPENDENT_SOURCES | {'LEGACY_INDEPENDENT_TRUTH'}
++    if metadata.get('evidence', '').startswith('DETERMINISTIC_SYNTHETIC'):
++        trusted.add('SYNTHETIC')
++    trusted_rows = all(source in trusted for source in sources)
++    if not relative or context_path is not None:
++        # 旧独立性声明与未知误差单独保留，临时校验值不成为输出证据。
++        for event, unknown in zip(canonical, unknown_uncertainty):
++            if event['confirm_source'] == 'LEGACY_INDEPENDENT_TRUTH':
++                event['confirm_source'] = 'MANUAL_BTN'
++            if unknown:
++                event['time_uncert_ms'] = '0'
++        canonical, reason = align_events(canonical, context_path, metadata, anchors)
++        if reason:
++            return [], reason
++        for event, source, unknown in zip(canonical, sources, unknown_uncertainty):
++            event['confirm_source'] = source
++            if unknown:
++                event.update(time_uncert_ms='', aligned_time_uncert_ms=None)
++    if not trusted_rows:
++        return [], 'Event metrics disabled: independent confirm_source required for EVERY row.'
++    if len({event['session_id'] for event in canonical}) > 1:
++        raise ValueError('Mixed event sessions require separate replay')
++    return canonical, ''
+ 
+ 
+ P03_FIELDS = (
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py
+@@ -99,7 +99,7 @@
+     parser.add_argument('--config', type=Path, default=here / 'config.yaml')
+     parser.add_argument('--output', type=Path, default=FORMAL_RESULTS / 'historical_watchdog_check')
+     parser.add_argument('--truth', type=Path)
+-    parser.add_argument('--events', type=Path, help='Evaluation-only 11-column events.csv with PC Unix microseconds')
++    parser.add_argument('--events', type=Path, help='Evaluation-only standard 11-column PC Unix microseconds or explicit legacy relative-second aliases')
+     parser.add_argument('--event-context', type=Path, help='Explicit PC/device origin, boot, session/round and station addresses')
+     args = parser.parse_args()
+     config, config_hash = load_config(args.config)
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py
+@@ -105,7 +105,7 @@
+             raw_input_hash=batching["raw_input_digest"], batched_input_hash=batching["batched_input_digest"],
+             input_evidence={"directory": "input_evidence", "sha256": hashes,
+                             "hash_scope": "copied_input_bytes_NOT_board_acceptance"},
+-            events_clock="PC_Unix_microseconds_explicit_event_context_required_for_evaluation",
++            events_clock="PC_Unix_us_requires_explicit_context_or_legacy_relative_seconds_already_in_replay_timebase",
+             firmware_pos_and_usedrefs_used_by_estimator=False,
+         )
+         for warning in warnings:
+@@ -130,8 +130,8 @@
+     """模块 CLI：外部标注可省略；缺事件时评价为 NA，不伪造事件。"""
+     parser = argparse.ArgumentParser(description="Stage A 软件一命令回放；不代表板级验收")
+     parser.add_argument("--log_dir", type=Path, required=True, help="只读采集目录；优先重解码 raw.bin")
+-    parser.add_argument("--events", type=Path, help="评价专用标准11列 events.csv；时间为 PC Unix 微秒")
+-    parser.add_argument("--event-context", type=Path, help="显式 PC/设备时钟原点、boot、session/round 与基站地址 JSON")
++    parser.add_argument("--events", type=Path, help="评价专用标准11列PC微秒事件；兼容明确旧列名与同基相对秒")
++    parser.add_argument("--event-context", type=Path, help="显式PC/设备原点、boot、session/round、地址及可选成对轮次边界JSON")
+     parser.add_argument("--gt", type=Path, help="评价专用精确 attempt_id 对齐的 JSON 或 CSV")
+     parser.add_argument("--output", type=Path, help="新结果目录；默认新工作区 05_results_and_figures/02_gen4_mst_ablation_outputs/01_formal_results 下唯一 UTC 目录")
+     parser.add_argument("--config", type=Path, default=HERE / "config.yaml", help="只读配置路径")
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py
+@@ -85,13 +85,14 @@
+             return origin + int(Decimal(str(seconds)) * 1_000_000)
+ 
+         events = [{
+-            "event_id": index, "session_id": "test", "round_id": "R1",
++            "event_id": index, "session_id": "test", "round_id": row.get("round_id", "R1"),
+             "event_type": row["event_type"].upper(), "target_bs_idx": row["anchor_id"][2:],
+             "target_bs_addr": self.event_context["anchor_addresses"][row["anchor_id"]],
+             "start_ts_pc_us": pc_timestamp(row["start_s"]),
+             "end_ts_pc_us": pc_timestamp(row["end_s"]) if row["end_s"] != "" else "",
+             "confirm_source": "MANUAL_BTN" if row["independent_truth"] == 1 else "UNVERIFIED",
+-            "time_uncert_ms": 0, "notes": "synthetic test fixture; not physical calibration",
++            # 默认零保留原数值回归；新增敏感性场景显式指定测时不确定度。
++            "time_uncert_ms": row.get("time_uncert_ms", 0), "notes": "synthetic test fixture; not physical calibration",
+         } for index, row in enumerate(rows, 1)]
+         # write_events 为独占创建；同一测试的多个 subTest 不复用或覆盖事件文件。
+         self.event_file_count += 1
+@@ -307,7 +308,10 @@
+         self.assertEqual(int(summary["bias_occlusion_missing_sample_count"]), 1)
+         self.assertEqual(int(summary["dropout_missing_sample_count"]), 2)
+         self.assertTrue(math.isnan(float(summary["dropout_miss_rate"])))
+-        self.assertEqual(float(bias["isolation_delay_s"]), 1.0)
++        # 新契约明确要求 fresh AND available；缺测帧上的旧 ISOLATED 状态不再算成功检测。
++        self.assertTrue(math.isnan(float(bias["isolation_delay_s"])))
++        self.assertEqual(bias["isolation_censored"], "True")
++        self.assertEqual(float(bias["isolation_observed_followup_s"]), 2.0)
+         self.assertEqual(float(bias["readmission_delay_s"]), 0.0)  # 真正即时恢复允许零，删失不得伪造零。
+ 
+     def test_historical_uncertain_phases_only_filter_gt(self):
+@@ -346,7 +350,7 @@
+         self.assertEqual(scored[1]["gt_exclusion_reason"], "no_aligned_truth")
+         self.assertTrue(math.isnan(float(scored[1]["error_m"])))
+ 
+-    def test_writes_six_outputs_without_mutating_inputs(self):
++    def test_writes_eight_outputs_without_mutating_inputs(self):
+         attempts = self.attempts([100, 101, 104])
+         rows = [row for method in evaluate.METHOD_ORDER for row in self.rows(attempts, method)]
+         diagnostics = [row for method in evaluate.METHOD_ORDER for row in self.diagnostics(attempts, method)]
+@@ -361,7 +365,8 @@
+         self.assertEqual(repr(diagnostics), repr(snapshots[2]))
+         self.assertEqual(self.config, snapshots[3])
+         self.assertEqual({p.name for p in (self.root / "out").iterdir()},
+-                         {"scored_frames.csv", "metrics.csv", "event_metrics.csv", "report.md", "timeline.png", "metadata.json"})
++                         {"scored_frames.csv", "metrics.csv", "event_metrics.csv", "event_sensitivity.csv",
++                          "event_round_metrics.csv", "report.md", "timeline.png", "metadata.json"})
+         self.assertGreater((self.root / "out" / "timeline.png").stat().st_size, 1000)
+         self.assertTrue((self.root / "out" / "timeline.png").read_bytes().startswith(b"\x89PNG"))
+         payload = json.loads((self.root / "out" / "metadata.json").read_text())
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py
+@@ -360,6 +360,47 @@
+         assert all(scored[key] == row[key] for key in ROW_FIELDS if key.startswith("watchdog_"))
+ 
+ 
++def test_new_event_types_rounds_windows_and_legacy_cli_do_not_change_replay(tmp_path, config, event_files):
++    log = tmp_path / "log"
++    csv_session(log, config)
++    original_events, context_path = event_files
++    base = read_events(original_events)[0]
++    context = json.loads(context_path.read_text())
++    origin = context["timestamp_origin_pc_us"]
++    kinds = ("OCCLUSION", "STOP_TX", "POWER_OFF", "COMM_DROP", "NODE_REBOOT")
++    records = []
++    for index, kind in enumerate(kinds):
++        records.append(dict(base, event_id=str(index + 1), event_type=kind,
++                            round_id="R1" if index < 2 else "R2", time_uncert_ms="50",
++                            start_ts_pc_us=str(origin + 100_000 + index * 160_000),
++                            end_ts_pc_us=str(origin + 150_000 + index * 160_000)))
++    standard = tmp_path / "all_types.csv"
++    write_events(standard, records)
++    contexts = [dict(context, round_id=round_id, round_start_ts_pc_us=origin + start,
++                     round_end_ts_pc_us=origin + end)
++                for round_id, start, end in (("R1", 0, 400_000), ("R2", 400_000, 1_000_000))]
++    context_path.write_text(json.dumps(contexts))
++    legacy = tmp_path / "legacy.csv"
++    write_csv(legacy, ["anchor_id", "event_type", "start_s", "end_s", "independent_truth"],
++              [dict(anchor_id="BS1", event_type="occlusion", start_s=.3, end_s=.8, independent_truth=1)])
++    outputs = [tmp_path / name for name in ("standard", "legacy", "unannotated")]
++    arguments = [("--events", standard, "--event-context", context_path), ("--events", legacy), ()]
++    for output, args in zip(outputs, arguments):
++        assert_cli_success(cli(log, output, *args))
++    for name in ("replay_frames.csv", "health_diagnostics.csv", "scored_frames.csv", "metrics.csv"):
++        assert len({(output / name).read_bytes() for output in outputs}) == 1
++    metadata = [json.loads((output / "metadata.json").read_text()) for output in outputs]
++    assert len({item["input_hash"] for item in metadata}) == 1
++    standard_rows = read_csv(outputs[0] / "event_metrics.csv")
++    assert {row["event_type"] for row in standard_rows if row["record_type"] == "event"} == {k.lower() for k in kinds}
++    assert any(int(row["boundary_excluded_sample_count"]) > 0 for row in standard_rows if row["record_type"] == "summary")
++    rounds = read_csv(outputs[0] / "event_round_metrics.csv")
++    assert {row["round_id"] for row in rounds} == {"R1", "R2"}
++    assert all(row["round_scope_source"] == "explicit_context" for row in rounds)
++    assert all(row["evaluation_variant"] == "nominal" and row["sensitivity_status"] == "unavailable"
++               for row in read_csv(outputs[1] / "event_metrics.csv"))
++
++
+ @pytest.mark.parametrize("invalid_context", ["missing", "boot_id", "timestamp_origin_us"])
+ def test_invalid_event_context_cli_fails_after_replay(tmp_path, config, event_files, invalid_context):
+     """缺少对齐、跨 boot 或错设备原点均拒绝，但读取标注必须晚于完整回放。"""
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/watchdog_delivery_report.md
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/watchdog_delivery_report.md
+@@ -101,17 +101,19 @@
+ 
+ ## 5. Stage A 单命令使用
+ 
+-实现：[run_session.py:47](file:///home/xyhi/jrj/system/PaperB_RH0_Development/v1_hierarchical/run_session.py#L47)、[因果批次适配器](file:///home/xyhi/jrj/system/PaperB_RH0_Development/v1_hierarchical/adapters.py#L141)。从工程父目录执行：
++本节接口说明已按整理工作区中的活动实现更新；第1–4节历史数值和第6节176项测试是原交付证据，不代表本次接口升级的测试数量。实现入口为同目录 `run_session.py`、`event_csv.py`、`evaluate.py`；从整理工程父目录执行：
+ 
+ ```bash
+-cd /home/xyhi/jrj/system/PaperB_RH0_Development
+-python3 -m v1_hierarchical.run_session \
++cd /home/xyhi/jrj_organized/03_algo_python/04_gen4_v1_hierarchical_mst
++python3 -B -m v1_hierarchical.run_session \
+   --log_dir /ABS/CAPTURE \
+   --events /ABS/events.csv \
+-  --gt /ABS/gt.json
++  --event-context /ABS/event_context.json \
++  --gt /ABS/gt.json \
++  --output /ABS/NEW_RESULT
+ ```
+ 
+-`--events`、`--gt` 可省略；缺失的评价项保留 NA。默认输出为 results 下唯一 UTC 命名的新目录，也可使用 `--output /ABS/NEW_RESULT`。禁止非空目录覆盖，也禁止向原采集目录内部输出。支持 `--config` 指向符合契约的新会话配置，但不会修改冻结配置；实际锚点几何和高度必须独立核验。
++`--events`、`--gt` 可省略；缺失的评价项保留 NA。默认输出为整理工作区 `05_results_and_figures/02_gen4_mst_ablation_outputs/01_formal_results` 下唯一 UTC 命名的新目录，也可使用 `--output /ABS/NEW_RESULT`。禁止非空目录覆盖，也禁止向原采集目录内部输出。支持 `--config` 指向符合契约的新会话配置，但不会修改冻结配置；实际锚点几何和高度必须独立核验。
+ 
+ - 有 raw.bin 时，调用只读保留的既有解码工具重新解码，忽略相邻可编辑 CSV/统计文件。解码退出码零不等于 acceptance=true；拒收结果明确警告并记录，但不筛掉失败 SOLVE。
+ - 只有 meas.csv/solve.csv 时也能回放，明确记为 UNVERIFIED_CSV_ONLY；摘要不是 CRC 认证。
+@@ -135,9 +137,15 @@
+ 
+ 也接受同结构的数组或已有 CSV `attempt_id,x_m,y_m`。Stage A ID 为 `boot_id:solve_id`；JSON 拒绝重复、未知 ID、非有限/非数值坐标和畸形字段。缺少某个已知 ID 只表示该帧无真值，不插值、不按数组顺序猜配、不回退到静态点。
+ 
+-事件 CSV 表头为 `anchor_id,event_type,start_s,end_s,independent_truth`；类型为 bias/occlusion/dropout，空 end 表示物理事件未结束。每行独立性须显式为 1。start/end 必须与 `timestamp_s=(device_us-timestamp_origin_us)/1e6` 同时基；工具不会自动把主机绝对墙钟猜配到设备时钟。独立标注和同步仍是实测采集责任。
++当前标准事件表头为 `event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes`。原生支持 OCCLUSION/STOP_TX/POWER_OFF/COMM_DROP/NODE_REBOOT，保留 BIAS/DROPOUT；idx为一基，地址必须与显式context交叉校验。PC时间是整数Unix微秒，不是设备时间；context须独立声明PC/设备原点、boot、scope、全站地址和对齐误差，不能由事件/GT反推。空end始终表示物理结束未确认。
+ 
+-输出包括五组 replay_frames.csv、health_diagnostics.csv、scored_frames.csv、metrics.csv、event_metrics.csv、四联图、配置/策略/源码摘要、保护校验和输入证据副本。artifact_sha256.json 覆盖输入证据副本，不仅覆盖顶层文件。
++历史五列 `anchor_id,event_type,start_s,end_s,independent_truth` 及明确别名在评价入口继续兼容。相对秒必须已与 `timestamp_s=(device_us-timestamp_origin_us)/1e6` 同基；独立性须逐行为1。缺失会话/地址标为未验证，未知不确定度不补0；严格标准check仍拒绝旧表头。完整字段、别名及修改前逐列对照见 `../../../04_data_and_schemas/01_schemas_and_protocols/README.md`。
++
++自动边界敏感性：正半宽 `u=(time_uncert_ms+alignment_uncert_ms)/1000` 秒，起点及非空终点分别形成闭窗口，按站取并集，只剔除评价观察，不改变任何算法输入输出。零宽不剔除；未知误差只能输出名义结果，排除变体为NA。恢复连续序列遇到边界帧会中断，延迟仍从原名义端点计算。
++
++按session/round及精确类型输出汇总。context可增加成对 `round_start_ts_pc_us` / `round_end_ts_pc_us`，轮界按 `[start,end)` 截取完整调度并限制恢复；多轮缺界时暴露分母为NA，不按首尾遮挡猜测正常段。Qt按钮原生输出标准区间和真实 `rounds.csv`，仍需独立完成PC/设备对时；缺测本身不算检测成功。
++
++输出包括五组 replay_frames.csv、health_diagnostics.csv、scored_frames.csv、metrics.csv、event_metrics.csv，新增名义/排除对照 event_sensitivity.csv 与分轮分类型 event_round_metrics.csv，以及四联图、配置/策略/源码摘要、保护校验和输入证据副本。artifact_sha256.json 覆盖输入证据副本，不仅覆盖顶层文件。
+ 
+ ## 6. 测试与复现
+ 
+--- a/04_data_and_schemas/01_schemas_and_protocols/README.md
++++ b/04_data_and_schemas/01_schemas_and_protocols/README.md
+@@ -1,77 +1,115 @@
+ # 04_data_and_schemas/01_schemas_and_protocols
+ 
+-协议、标定、历史原始/派生数据与合成输入，严格区分证据等级。
+-
+-代际：G1, G2/SPEC, G2→G3。
+-
+-状态：[FROZEN 冻结], [LEGACY 历史]；LEGACY不等于已停用，FROZEN不等于已验证。
+-
+-核心入口：
+-- 本目录是数据/证据容器，无可执行入口。
+-
+-原件字节按迁移时根SHA256清单核验；生成的README不写入冻结包或固件内部。以下活动接口的后续变更不回写迁移快照。
++协议、标定、历史原始/派生数据与合成输入，严格区分证据等级。原件按迁移时根SHA256清单核验；以下活动接口的后续变更不回写冻结包、固件或迁移快照。
+ 
+ ## ACTIVE：events.csv v1（11列）
+ 
+-唯一读写实现：`../../03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py`。
+-模板及用户原样示例：`05_events_v1/events.template.csv`、`05_events_v1/events.example.csv`。
++Python实现：`../../03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py`；两套活动Qt通过 `../../02_upper_host_pc/StandardEventLog.h` 写入同一标准。
+ 
+ ```csv
+ event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes
+ 1,exp2_p3_e2_20261210,R1,OCCLUSION,1,0x02,1733820120000000,1733820240000000,MANUAL_BTN,200.0,BS1挡板到位_距基站0.3m_其余链路净空
+ ```
+ 
+-示例仅说明格式，不构成实测证据；session名称不用于推导或修正时间戳。
++`05_events_v1/events.template.csv` 为表头模板，`events.example.csv` 保留上述用户示例原样。示例仅说明格式，不构成实测证据；session名称不用于推导或修正时间戳。`events.types.synthetic.csv` 与 `event_context.rounds.synthetic.json` 是配套的五类型、两轮合成示例，只可用于软件检验；后者的设备原点0、boot=1及站址不是实物配置。
+ 
+ | 字段 | 接口约定 |
+ | --- | --- |
+-| event_id | 正整数；在 `(session_id, round_id)` 内数值唯一；保留原始文本，不按行号重编号 |
+-| session_id / round_id | 非空文本，不允许控制字符及首尾空白；不得从目录名猜测 |
+-| event_type | 大写 `OCCLUSION`、`BIAS`、`DROPOUT`；其他类型明确报错 |
++| event_id | 正整数；在 `(session_id, round_id)` 内数值唯一；标准输入保留原始文本，不重编号 |
++| session_id / round_id | 非空文本，不允许控制字符及首尾空白；标准输入不得从目录名猜测 |
++| event_type | `OCCLUSION`、`STOP_TX`、`POWER_OFF`、`COMM_DROP`、`NODE_REBOOT`；继续支持历史 `BIAS`、`DROPOUT`，未知类型报错 |
+ | target_bs_idx | 一基编号：`1=BS1`，范围1–255；EXL1设备 `bs_idx` 是零基，不能直接复制 |
+-| target_bs_addr | 非零16位地址，`0x` 加2–4位十六进制字符；与索引的关系必须显式提供，不能假设 `addr=idx+1` |
++| target_bs_addr | 非零16位地址，`0x` 加2–4位十六进制字符；与索引关系必须显式提供，不能假设 `addr=idx+1` |
+ | start_ts_pc_us | PC UTC Unix epoch微秒，正整数；不使用浮点epoch、科学计数法或本地时区 |
+-| end_ts_pc_us | 同上，且不早于开始；允许空值，表示结束未确认，不推断结束时刻；区间 `[start,end)` |
+-| confirm_source | 非空来源声明；评价认可 `MANUAL_BTN`、`VIDEO_REVIEW`、`EXTERNAL_TRIGGER`，并不自动证明物理真实性；`SYNTHETIC` 仅限明确标记确定性合成的回放 |
+-| time_uncert_ms | 有限非负毫秒，接口上限 `1e12`；必须显式填写，未知不能伪填0或照抄示例200 |
++| end_ts_pc_us | 同上，且不早于开始；允许空值，表示结束未确认；物理区间 `[start,end)`，不由退出时间补齐 |
++| confirm_source | 非空来源声明；评价认可 `MANUAL_BTN`、`VIDEO_REVIEW`、`EXTERNAL_TRIGGER`，不自动证明物理真实性；`SYNTHETIC` 仅限明确标记确定性合成的回放 |
++| time_uncert_ms | 有限非负毫秒，上限 `1e12`；标准输入必须显式填写，未知不能伪填0或照抄示例200 |
+ | notes | 自由文本；中文、逗号、引号、换行经标准CSV quoting保留 |
+ 
+-- 表头顺序及列数必须完全一致；不自动接受旧五列或P03操作点格式。UTF-8写入，无BOM、LF行尾；读取兼容UTF-8 BOM与CRLF，使用Python `csv` strict方言而非额外的RFC词法检查；未引用字段内的裸引号按字面保留，写回时规范引用，未闭合引用字段拒绝。
+-- event_id及PC时间上限为 `2^63-1`。先做整数差，再转相对秒，避免丢失微秒精度。
+-- 同session/round内索引与地址必须一一对应；未知、冲突、倒置区间、损坏列宽均拒绝，不修复或删行。
+-- `read_events(path)` 返回字符串字典列表；`write_events(path, rows)` 校验全部行后独占创建，拒绝覆盖。数值字段可由调用方传整数/有限数值，但空结束时间必须传 `""`。
+-- 任一确认来源未获认可，整份事件评价为NA，而非过滤该行后算分。没有事件亦为NA；GT和事件始终仅进入最终评价。
++- 标准 `read_events`、`write_events` 和CLI `check` 要求表头顺序及列数完全一致。写入UTF-8、无BOM、LF行尾；读取兼容UTF-8 BOM与CRLF，使用Python `csv` strict方言；未引用字段内的裸引号按字面保留，写回时规范引用，未闭合引用拒绝。
++- event_id及PC时间上限为 `2^63-1`。先做整数差再转相对秒，避免丢失微秒精度。
++- 同session/round内索引与地址必须一一对应；上下文再次交叉核验。未知、冲突、倒置区间、损坏列宽均拒绝，不修复或删行。
++- `read_events(path)` 返回字符串字典列表；`write_events(path, rows)` 校验全部行后独占创建，拒绝覆盖。数值字段可传整数/有限数值；空结束时间必须为 `""`。
++- 任一确认来源未获认可，整份事件评价为NA，而非过滤该行后算分。GT和事件始终仅进入定位/Health回放完成后的评价。
+ 
+-### 显式 PC／设备时钟对齐
++### 本次修改前的真实接口核查
+ 
+-`events.csv` 的PC时间不是EXL1设备采样时间。`--events` 提供非空标准事件表时，必须同时提供 `--event-context`；仅运行 `events.py check` 只验证格式，输出 `clock_alignment=NOT_CHECKED`。
++下表描述升级前状态，不把新增功能冒充既有能力。原读取实现为 `event_csv.py` / `evaluate.py`；写入实现为两套 `slot_system_ui/ExperimentLog.h`。历史 `watchdog_delivery_report.md` 第5节原先只描述旧五列相对秒输入。
+ 
+-上下文模板：`05_events_v1/event_context.template.json`。其中空字符串/null故意不能直接运行，必须用独立测量证据填写：
++| 目标11列 | 修改前读取端 | 修改前Qt写入端 |
++| --- | --- | --- |
++| event_id | 正整数，保留 | `E2E00001` 是操作点ID，不是区间ID |
++| session_id | 同名非空字段 | 同名字段 |
++| round_id | 校验并保留，未分轮汇总 | R1–R3 |
++| event_type | 仅OCCLUSION/BIAS/DROPOUT | `event=BLOCK_ON/BLOCK_OFF`及生命周期点 |
++| target_bs_idx | 一基1–255 | 缺失；只有 `target_anchor=BSn` |
++| target_bs_addr | 十六进制，与context交叉校验 | 缺失 |
++| start_ts_pc_us | PC Unix微秒 | 缺失；使用 `t_wall_iso` 和单调 `t_mono_ns` |
++| end_ts_pc_us | 微秒或空 | 缺失；OFF是另一行 |
++| confirm_source | 来源声明及可信来源检查 | 主线缺失；SiteB为确认布尔及语义列 |
++| time_uncert_ms | 毫秒保留并加时钟误差，未剔除边界 | 主线缺失；SiteB `event_uncertainty_s` 为秒 |
++| notes | 自由文本 | 缺失 |
++
++修改前Python标准写入器和新模板已含11列；历史五列CSV不回写。PC参考网关仅输出控制台记录，没有标准events导出器。
++
++### 显式 PC／设备时钟对齐与轮次范围
++
++非空标准PC事件表必须同时提供 `--event-context`；`check` 只验证格式，输出 `clock_alignment=NOT_CHECKED`。上下文模板 `05_events_v1/event_context.template.json` 中的空值故意不能运行，须用独立测量证据填写。
+ 
+ | 上下文字段 | 要求 |
+ | --- | --- |
+ | session_id / round_id | 明确对应事件范围 |
+-| timestamp_origin_us / boot_id | 与回放metadata中的设备时钟原点、boot完全一致；重启后的时钟不能拼接猜测 |
+-| timestamp_origin_pc_us | **设备原点时刻所对应的PC Unix微秒**，不是第一条事件时刻，也不是串口到达时间的默认替代 |
+-| anchor_addresses | 全部配置站点到实物地址的JSON对象，如 `BS1`→经核实的十六进制地址；无缺站、额外站或地址重复 |
+-| alignment_source | 非空校准来源/证据引用；字符串声明不是软件自动完成的物理校准 |
+-| alignment_uncert_ms | 独立对齐不确定度，非负毫秒；必须显式填写 |
++| timestamp_origin_us / boot_id | 与回放metadata中的设备原点和boot完全一致；重启时钟不得拼接猜测 |
++| timestamp_origin_pc_us | **设备原点时刻对应的PC Unix微秒**，不是第一事件时刻，也不默认是串口到达时间 |
++| anchor_addresses | 全部配置站点到实物地址的JSON对象；无缺站、额外站或地址重复 |
++| alignment_source | 非空独立校准来源/证据引用；声明不是软件完成物理校准 |
++| alignment_uncert_ms | 独立对齐不确定度，非负毫秒，显式填写 |
++| round_start_ts_pc_us / round_end_ts_pc_us | 可选但必须成对；真实轮次观测边界，正整数PC微秒、end>start；同session各轮不重叠 |
+ 
+-单轮可用一个exact8对象；同一session多轮用exact8对象数组，每轮明确列出，禁止缺轮或重复scope。不同session须分别回放。不要丢弃其他轮次的事件再把它们算作正常区间。
++单轮可用一个对象，多轮用对象数组，必须列全已观测轮次（包括无事件轮），禁止重复scope；每个对象为上述必需8字段，或8字段加成对轮次边界。事件开始必须位于对应轮次 `[start,end)`，已确认事件结束不能越过轮次末端；未确认结束仍为空。不同session分开回放。
+ 
+-仅在最终评价中转换 `relative_s=(timestamp_pc_us-timestamp_origin_pc_us)/1e6`。这是声明的定偏移模型，不估计时钟漂移，不用事件/GT反推校准；历史数据没有独立时钟对应关系时，不支持强行计算物理事件延迟。当前检查只验证地址声明与配置/事件的一致性，不认证真实硬件地址或采集完整性。
++`relative_s=(timestamp_pc_us-timestamp_origin_pc_us)/1e6` 仅在最终评价中计算。这是定偏移模型，不估计漂移，不用事件/GT反推校准。地址一致性检查不认证实物地址或采集完整性。Qt `rounds.csv` 可提供真实轮次PC端点，需人工按scope填入已独立校准的context；它不能替代PC/设备时钟校准。
+ 
+-`event_metrics.csv` 是派生结果，不是11列输入：它保留原始事件字段（类型在内部变为小写）、相对秒及 `aligned_time_uncert_ms=time_uncert_ms+alignment_uncert_ms`。延迟统计使用名义端点，不自动扣减不确定度，也不代表误差界。正常暴露率以事件清单完整为前提，软件不能自行证明清单完整。
++### 自动边界排除与分轮汇总
+ 
+-### 旧 P03 操作点的显式转换
++对已知不确定度，半宽 `u=(time_uncert_ms+alignment_uncert_ms)/1000` 秒。每个事件在开始和已知结束处建立闭窗口 `[端点-u,端点+u]`，同一站的窗口取并集；正半宽包含恰好落在边界上的样本，u=0不剔除任何样本。开放事件没有虚构的结束窗口。
+ 
+-两套Qt继续原样记录操作点，但文件名为 `p03_events.csv`；原有 `event_log.csv` 不是此转换器的输入。Gen3入口 `events.py convert-p03` 只接受明确的8列或带确认字段的11列P03表，输出标准区间；历史 `events.csv` 可作为显式输入，绝不就地改写。
++- `event_metrics.csv` 保持全局summary加逐事件行，主结果使用自动排除；保留原11字段、相对秒、组合误差、窗口端点及排除计数。不是新的输入表。
++- `event_sensitivity.csv` 并列输出 `nominal` 与 `boundary_excluded`，便于检查对窗口的敏感性；未知误差不冒充零，相关敏感性明确不可用。
++- `event_round_metrics.csv` 按session/round汇总，并按轮次/event_type分别汇总。显式轮界使用完整调度的 `[start,end)` 切片，不跨轮寻找恢复；多轮缺少轮界时保留事件数/可判定事件延迟，但正常及异常暴露分母为NA，标记 `round_bounds_unavailable`。单轮无轮界只能明确以整个已观测会话为范围。
++- 正常暴露判定始终考虑全部类型的事件，不能把其他故障类型算作正常。OCCLUSION/BIAS的异常测量准入与STOP_TX/POWER_OFF/COMM_DROP/NODE_REBOOT/DROPOUT的可用性故障分开；测量缺失本身不等于成功检测。
++- 边界剔除只作用于评价观察，不修改调度、定位/Health输入或算法输出。恢复连续命中序列遇到被排除帧须中断，而非跳过该帧拼成连续成功。延迟仍以原名义事件端点为起点，不扣减u，不宣称为误差界。
++- 正常暴露率仍以事件清单完整为前提；软件不能证明物理标注完整。
+ 
+-- 按session、round、站点配对BLOCK_ON/OFF，忽略已知采集/轮次生命周期点；未知操作、孤立OFF、重复ON、跨轮未闭合、倒退时钟均报错。
+-- UTC ISO毫秒转换为整数Unix微秒；wall与mono从首点起的时间增量之差须在1ms量化容差内。超差（包括向前调钟或两次读时钟间被长时间挂起）保守拒绝，须独立复核，不修补。这不提高原始时钟精度、不校准PC与设备时钟。
+-- 未记录OFF时保留空end，不以ROUND_END、退出或文件尾补齐。
+-- 必须显式传站址映射和确认来源。旧记录无不确定度/为UNKNOWN时必须传 `--time-uncert-ms`；有值时取ON/OFF及显式值的最大值，不降低已有不确定度；旧确认语义不合格时拒绝。
+-- 区间event_id按ON顺序分配正整数，原始ON/OFF事件ID保存在notes；不声称原日志已含标准区间ID。
+-- 此转换不等同于完整E2实验验收；原E2检查器仍独立检查轮次序列与测量记录。
++### 旧版简略输入兼容（仅回放评价入口）
+ 
+-命令示例见Gen3与Gen4目录README。冻结历史CSV、固件、既有结果及迁移证据均不改写。
++`load_evaluation_events` / `run_session --events` / `replay --events` 接受旧五列 `anchor_id,event_type,start_s,end_s,independent_truth`。相对秒必须已经与回放设备时间原点同基；不自动猜测时基。`independent_truth=1` 保留为 `LEGACY_INDEPENDENT_TRUTH`，任何0关闭整份事件评价；缺少来源和独立性声明时报错。
++
++无context时缺失scope标记 `LEGACY_UNSPECIFIED`，缺失event_id按行生成并在notes注明，地址留空并注明未交叉认证。未知不确定度保留未知，仅可做名义评价；不捏造轮次、地址或0ms。提供context后才允许填入显式scope/地址并进行PC转换；秒转微秒必须精确，拒绝小于微秒的精度截断。
++
++支持的明确别名如下，多个名字映射到同一字段、重复列、混用相对秒与PC时间均拒绝：
++
++| 兼容列 | 规范含义 |
++| --- | --- |
++| id / session / round / type（或event） | event_id / session_id / round_id / event_type |
++| target_idx / anchor_idx | 一基target_bs_idx；**不接受模糊的bs_idx** |
++| anchor_addr / bs_addr | target_bs_addr |
++| target_anchor / target_bs | `anchor_id=BSn`，与显式idx再次核对 |
++| start_us / start_pc_us；end_us / end_pc_us | start_ts_pc_us；end_ts_pc_us |
++| start_ts_pc_ms / end_ts_pc_ms | 明确PC毫秒，整数乘1000转微秒 |
++| source / uncertainty_ms / time_uncertainty_ms / note | confirm_source / time_uncert_ms / time_uncert_ms / notes |
++| event_uncertainty_s | 明确秒乘1000转毫秒；与毫秒列并存时报错 |
++
++旧类型允许大小写归一；保留bias/dropout语义，不把dropout擅自等同于某一种物理断链原因。标准 `check` 仍严格检查11列，不承担兼容加载。
++
++### Qt原生导出与旧P03转换
++
++两套Qt保留 `p03_events.csv`（主线8列、SiteB11列）和原 `event_log.csv`；E2按钮另外维护标准 `events.csv` 与轮次观测表 `rounds.csv`。事件类型从五种新标准类型中选择，ON后锁定，到OFF才解锁；按钮仅记录人工物理确认，不发送断电/停发命令。
++
++启动E2前，工作目录的 `events_config.json` 必须显式提供 `anchor_addresses`、`time_uncert_ms`，可选notes；模板见 `05_events_v1/events_config.template.json`。地址必须一基标签、非零16位且互异，不默认照抄示例。无效配置拒绝E2启动，但不禁止普通P03采集。Qt时间由UTC毫秒整数乘1000，存储单位是微秒、实际分辨率仍是1ms。
++
++ON创建开放区间、OFF更新原ID，快照原子写入；首次创建不覆盖已有文件。退出不会伪造OFF。`rounds.csv` 四列为 `session_id,round_id,start_ts_pc_us,end_ts_pc_us`，由实际轮次按钮记录，记录轮次结束不等于物理事件结束。
++
++旧P03操作点可用 `events.py convert-p03` 显式转换，原 `event_log.csv` 不是该转换器输入。转换仅将BLOCK_ON/OFF解释为OCCLUSION；新类型应直接使用原生标准表，不从旧BLOCK名猜测。已知生命周期点被忽略；未知操作、孤立OFF、重复ON、跨轮未闭合、倒退时钟均报错。UTC ISO毫秒转整数微秒，wall与mono自首点的增量差须在1ms量化容差内；不修补调钟或长延迟。无OFF保留空end。
++
++转换需显式站址与确认来源；旧不确定度未知时须传 `--time-uncert-ms`，已有值取ON/OFF/显式值最大值。区间ID按ON顺序生成，原始操作ID保留在notes。转换不等于完整E2验收；原检查器仍独立检查序列和测量。所有历史CSV、既有结果、原目录及冻结证据不改写。
+--- /dev/null
++++ b/02_upper_host_pc/StandardEventLog.h
+@@ -0,0 +1,194 @@
++// 标准人工事件区间及轮次快照：仅记录 PC 确认，不控制设备，不推断物理动作。
++#pragma once
++#include <QDateTime>
++#include <QDir>
++#include <QFile>
++#include <QFileInfo>
++#include <QHash>
++#include <QJsonDocument>
++#include <QJsonObject>
++#include <QRegularExpression>
++#include <QSaveFile>
++#include <QSet>
++#include <QStringList>
++#include <QUuid>
++#include <cmath>
++#include <limits>
++
++class StandardEventLog {
++    using Rows = QList<QStringList>;
++    QString session_, directory_, notes_, uncertainty_;
++    QHash<QString, QString> addresses_;
++    Rows events_, rounds_;
++    bool started_ = false;
++    int open_ = -1;
++    qint64 lastUs_ = 0;
++
++    static bool fail(QString& error, const QString& text) { error = text; return false; }
++    static bool validText(const QString& text) {
++        for (qsizetype i = 0; i < text.size(); ++i) {
++            const QChar c = text[i];
++            if (c.isHighSurrogate()) {
++                if (++i >= text.size() || !text[i].isLowSurrogate()) return false;
++            } else if (c.isLowSurrogate() || (c.category() == QChar::Other_Control
++                       && c != '\n' && c != '\r' && c != '\t')) return false;
++        }
++        return true;
++    }
++    bool loadConfig(QString& error) {
++        QFile file(QDir::currentPath() + "/events_config.json");
++        if (!file.open(QIODevice::ReadOnly))
++            return fail(error, "无法读取当前运行目录 events_config.json：" + file.errorString());
++        if (file.size() > 65536) return fail(error, "events_config.json 超过64KiB");
++        QJsonParseError parse;
++        const auto doc = QJsonDocument::fromJson(file.readAll(), &parse);
++        if (parse.error != QJsonParseError::NoError || !doc.isObject())
++            return fail(error, "events_config.json 必须是有效 JSON 对象：" + parse.errorString());
++        const auto obj = doc.object();
++        for (auto it = obj.begin(); it != obj.end(); ++it)
++            if (it.key() != "anchor_addresses" && it.key() != "time_uncert_ms" && it.key() != "notes")
++                return fail(error, "events_config.json 未知字段：" + it.key());
++        if (!obj.value("anchor_addresses").isObject())
++            return fail(error, "anchor_addresses 必须显式配置 BS1/BS2 地址");
++        const auto anchors = obj.value("anchor_addresses").toObject();
++        QHash<QString, QString> addresses;
++        QSet<uint> used;
++        const QRegularExpression indexPattern("^BS([1-9][0-9]{0,2})$");
++        const QRegularExpression addressPattern("^0[xX][0-9a-fA-F]{1,4}$");
++        for (auto it = anchors.begin(); it != anchors.end(); ++it) {
++            const auto match = indexPattern.match(it.key());
++            if (!match.hasMatch() || match.captured(1).toInt() > 255)
++                return fail(error, "基站索引必须为 BS1..BS255：" + it.key());
++            const QString value = it.value().toString();
++            if (!it.value().isString() || !addressPattern.match(value).hasMatch())
++                return fail(error, "基站地址必须是非零16位十六进制字符串：" + it.key());
++            const uint address = value.mid(2).toUInt(nullptr, 16);
++            if (!address || used.contains(address)) return fail(error, "基站地址不得为零或重复");
++            used.insert(address);
++            addresses.insert(it.key(), QString("0x%1").arg(address, 4, 16, QChar('0')));
++        }
++        if (!addresses.contains("BS1") || !addresses.contains("BS2"))
++            return fail(error, "anchor_addresses 缺少 BS1 或 BS2");
++        const auto uncertainty = obj.value("time_uncert_ms");
++        if (!uncertainty.isDouble() || !std::isfinite(uncertainty.toDouble()) || uncertainty.toDouble() < 0 || uncertainty.toDouble() > 1e12)
++            return fail(error, "time_uncert_ms 必须显式指定0至1e12的有限数值（毫秒）");
++        if (obj.contains("notes") && (!obj.value("notes").isString() || !validText(obj.value("notes").toString())))
++            return fail(error, "notes 必须是有效文本，不得含非法控制字符");
++        addresses_ = addresses;
++        uncertainty_ = QString::number(uncertainty.toDouble(), 'g', 17);
++        notes_ = obj.value("notes").toString();
++        return true;
++    }
++    bool timestamp(const QString& wall, qint64& us, QString& error) const {
++        // 复用原按钮 UTC 墙钟；只做整数单位转换，分辨率仍为1ms，不是设备校准时间。
++        const auto time = QDateTime::fromString(wall, Qt::ISODateWithMs);
++        const qint64 ms = time.toMSecsSinceEpoch();
++        if (!time.isValid() || !wall.endsWith('Z') || ms <= 0
++            || ms > std::numeric_limits<qint64>::max() / 1000)
++            return fail(error, "无效 PC UTC 时间；拒绝记录标准事件");
++        us = ms * 1000;
++        if (us < lastUs_) return fail(error, "PC UTC 时钟回退；拒绝记录倒序区间，请检查系统时钟");
++        return true;
++    }
++    static QByteArray encode(const QStringList& fields) {
++        QStringList out;
++        for (QString field : fields) { field.replace('"', "\"\""); out << '"' + field + '"'; }
++        return (out.join(',') + '\n').toUtf8();
++    }
++    bool snapshot(const QString& name, const QString& header, const Rows& rows, QString& error) const {
++        QSaveFile file(directory_ + '/' + name);
++        // 不允许退化成直接写：读者只看到完整快照，历史/外部路径不进入此 API。
++        file.setDirectWriteFallback(false);
++        if (!file.open(QIODevice::WriteOnly)) return fail(error, name + "：" + file.errorString());
++        const QByteArray first = (header + '\n').toUtf8();
++        if (file.write(first) != first.size()) return fail(error, name + "：" + file.errorString());
++        for (const auto& row : rows) {
++            const QByteArray bytes = encode(row);
++            if (file.write(bytes) != bytes.size()) return fail(error, name + "：" + file.errorString());
++        }
++        if (!file.commit()) return fail(error, name + "：" + file.errorString());
++        return true;
++    }
++    bool saveEvents(const Rows& rows, QString& error) const {
++        return snapshot("events.csv", "event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes", rows, error);
++    }
++    bool saveRounds(const Rows& rows, QString& error) const {
++        return snapshot("rounds.csv", "session_id,round_id,start_ts_pc_us,end_ts_pc_us", rows, error);
++    }
++public:
++    explicit StandardEventLog(const QString& session) : session_(session),
++        directory_(QDir::currentPath() + "/p03_logs/" + session) {}
++    static QStringList eventTypes() {
++        return {"OCCLUSION", "STOP_TX", "POWER_OFF", "COMM_DROP", "NODE_REBOOT"};
++    }
++    bool begin(const QString& wall, QString& error) {
++        if (started_) return fail(error, "本session标准事件已初始化，禁止覆盖");
++        if (QUuid(session_).isNull() || QUuid(session_).toString(QUuid::WithoutBraces) != session_
++            || !QDir(directory_).exists() || QFileInfo(directory_).isSymLink())
++            return fail(error, "标准事件必须写入本程序创建的 UUID session 目录");
++        qint64 us;
++        if (!loadConfig(error) || !timestamp(wall, us, error)) return false;
++        const QStringList names{"events.csv", "rounds.csv"};
++        for (const auto& name : names) {
++            const QFileInfo info(directory_ + '/' + name);
++            if (info.exists() || info.isSymLink()) return fail(error, name + " 已存在；拒绝初始覆盖");
++        }
++        QStringList owned;
++        for (const auto& name : names) {
++            QFile reserve(directory_ + '/' + name);
++            if (!reserve.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
++                for (const auto& path : owned) QFile::remove(path);
++                return fail(error, name + " 无法独占创建：" + reserve.errorString());
++            }
++            owned << reserve.fileName();
++        }
++        Rows rounds{{session_, "R1", QString::number(us), ""}};
++        if (!saveEvents({}, error) || !saveRounds(rounds, error)) {
++            for (const auto& path : owned) QFile::remove(path);
++            return false;
++        }
++        rounds_ = rounds; started_ = true; lastUs_ = us;
++        return true;
++    }
++    bool openEvent(const QString& type, const QString& anchor, const QString& wall,
++                   const QString& operationId, QString& error) {
++        if (!started_ || open_ >= 0 || rounds_.last()[3] != "" || !eventTypes().contains(type)
++            || !addresses_.contains(anchor) || (anchor != "BS1" && anchor != "BS2"))
++            return fail(error, "非法或重复事件 ON；未记录");
++        qint64 us;
++        if (!timestamp(wall, us, error)) return false;
++        Rows rows = events_;
++        const QString note = notes_ + (notes_.isEmpty() ? "" : "\n")
++            + "pc_clock=UTC;pc_resolution_ms=1;on_action_id=" + operationId;
++        rows.append({QString::number(events_.size()+1), session_,
++            rounds_.last()[1], type, anchor.mid(2), addresses_[anchor], QString::number(us), "",
++            "MANUAL_BTN", uncertainty_, note + ";confirmation_semantics=operator_confirmation_after_physical_action"});
++        if (!saveEvents(rows, error)) return false;
++        events_ = rows; open_ = int(rows.size()-1); lastUs_ = us;
++        return true;
++    }
++    bool closeEvent(const QString& wall, const QString& operationId, QString& error) {
++        if (!started_ || open_ < 0 || rounds_.last()[3] != "") return fail(error, "无开放事件可确认 OFF");
++        qint64 us;
++        if (!timestamp(wall, us, error)) return false;
++        Rows rows = events_;
++        rows[open_][7] = QString::number(us);
++        rows[open_][10] += ";off_action_id=" + operationId;
++        if (!saveEvents(rows, error)) return false;
++        events_ = rows; open_ = -1; lastUs_ = us;
++        return true;
++    }
++    bool finishRound(const QString& wall, QString& error, bool next = false) {
++        if (!started_ || rounds_.isEmpty() || rounds_.last()[3] != ""
++            || (next && (open_ >= 0 || rounds_.size() >= 3))) return fail(error, "非法轮次确认");
++        qint64 us;
++        if (!timestamp(wall, us, error)) return false;
++        Rows rows = rounds_;
++        rows.last()[3] = QString::number(us);
++        if (next) rows.append({session_, QString("R%1").arg(rows.size()+1), QString::number(us), ""});
++        if (!saveRounds(rows, error)) return false;
++        // 结束/退出只关闭观测轮次，不补写物理事件 OFF。
++        rounds_ = rows; lastUs_ = us;
++        return true;
++    }
++};
+--- /dev/null
++++ b/02_upper_host_pc/StandardEventsRuntimeTests.h
+@@ -0,0 +1,262 @@
++// 仅合成测试：实际 Qt 控件、标准 CSV、配置拒绝及文件保护；不代表实测不确定度。
++#pragma once
++#include "MainWindow.h"
++#include <QAbstractItemView>
++#include <QComboBox>
++#include <QJsonArray>
++#include <QPlainTextEdit>
++#include <QPushButton>
++#include <QTemporaryDir>
++#include <QTest>
++
++namespace StandardEventsTests {
++inline void require(bool ok, const char* message) { if (!ok) qFatal("STANDARD TEST: %s", message); }
++inline QJsonObject fixture() {
++    return {{"anchor_addresses",QJsonObject{{"BS1","0x1234"},{"BS2","0xabcd"}}},
++            {"time_uncert_ms",12.5},
++            {"notes",QString::fromUtf8("SYNTHETIC ONLY 非实测,含\"引号\"\n第二行")}};
++}
++inline void writeBytes(const QString& path, const QByteArray& bytes, bool fresh = true) {
++    require(QDir::currentPath().startsWith("/tmp/"),"test outputs must be under /tmp");
++    QFile file(path);
++    require(file.open(QIODevice::WriteOnly | (fresh ? QIODevice::NewOnly : QIODevice::Truncate)),"create test file");
++    require(file.write(bytes)==bytes.size(),"write test file");
++}
++inline void writeSyntheticConfig() {
++    writeBytes(QDir::currentPath()+"/events_config.json",QJsonDocument(fixture()).toJson());
++}
++inline QByteArray bytes(const QString& path) {
++    QFile file(path); require(file.open(QIODevice::ReadOnly),"read CSV"); return file.readAll();
++}
++inline QList<QStringList> csv(const QString& path, int width) {
++    const QString text = QString::fromUtf8(bytes(path));
++    QList<QStringList> rows; QStringList row; QString field; bool quoted=false;
++    for (qsizetype i=0; i<text.size(); ++i) {
++        const QChar c=text[i];
++        if (c=='"') {
++            if (quoted && i+1<text.size() && text[i+1]=='"') { field+='"'; ++i; }
++            else quoted=!quoted;
++        } else if (!quoted && (c==',' || c=='\n')) {
++            row<<field; field.clear();
++            if (c=='\n') { require(row.size()==width,"CSV exact width"); rows<<row; row.clear(); }
++        } else field+=c;
++    }
++    require(!quoted && row.isEmpty() && field.isEmpty(),"CSV quoting/newline");
++    return rows;
++}
++inline QString sessionPath() {
++    const QDir logs(QDir::currentPath()+"/p03_logs");
++    const auto names=logs.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
++    require(names.size()==1,"one session per case"); return logs.filePath(names[0]);
++}
++inline void key(QWidget* target, int keyCode) { QTest::keyClick(target,Qt::Key(keyCode)); }
++inline QPushButton* button(MainWindow& window, const char* name) {
++    auto* result=window.findChild<QPushButton*>(name); require(result,"button exists"); return result;
++}
++inline void click(MainWindow& window, const char* name) {
++    auto* b=button(window,name); require(b->isEnabled(),"button enabled");
++    QTest::mouseClick(b,Qt::LeftButton); QApplication::processEvents();
++}
++inline void choose(MainWindow& window, int index) {
++    auto* combo=window.findChild<QComboBox*>("e2EventType");
++    require(combo && combo->isEnabled(),"type combo enabled");
++    QTest::mouseClick(combo,Qt::LeftButton); QApplication::processEvents();
++    auto* view=combo->view();
++    require(view->isVisible(),"real dropdown popup visible");
++    // offscreen 平台无系统鼠标抓取；在已打开的真实列表内用键盘选择，仍走控件事件链。
++    QTest::keyClick(view,Qt::Key_Home);
++    for (int i=0; i<index; ++i) QTest::keyClick(view,Qt::Key_Down);
++    QTest::keyClick(view,Qt::Key_Return);
++    QApplication::processEvents();
++    require(combo->currentIndex()==index,"real dropdown selection");
++    require(window.e2Control().eventType()==StandardEventLog::eventTypes()[index],"UI type wired to E2");
++}
++inline void verifyStandard(const QString& path, int count, int roundCount, bool openLast) {
++    auto rows=csv(path+"/events.csv",11);
++    require(rows.takeFirst().join(',')=="event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes","exact events header");
++    require(rows.size()==count,"interval count, no duplicate ON/OFF rows");
++    auto rounds=csv(path+"/rounds.csv",4);
++    require(rounds.takeFirst().join(',')=="session_id,round_id,start_ts_pc_us,end_ts_pc_us","exact rounds header");
++    require(rounds.size()==roundCount,"round count");
++    QSet<QString> ids;
++    for (int i=0; i<rows.size(); ++i) {
++        const auto& row=rows[i];
++        require(row[0] == QString::number(i + 1) && !ids.contains(row[0]),"positive integer unique interval id"); ids.insert(row[0]);
++        require(row[1]==QFileInfo(path).fileName(),"session identity");
++        require(StandardEventLog::eventTypes().contains(row[3]),"event enum");
++        require(row[4]=="1" || row[4]=="2","one-based event index");
++        require(row[5]==(row[4]=="1" ? "0x1234" : "0xabcd"),"explicit addresses, not idx+1");
++        require(row[6].toLongLong()>0 && row[6].toLongLong()%1000==0,"UTC integer us, 1ms resolution");
++        const bool expectedOpen=openLast && i==rows.size()-1;
++        require(row[7].isEmpty()==expectedOpen,"OFF vs unfinished event");
++        if (!expectedOpen) require(row[7].toLongLong()>=row[6].toLongLong() && row[7].toLongLong()%1000==0,"valid end timestamp");
++        require(row[8]=="MANUAL_BTN" && row[9]=="12.5","standard confirmation source and explicit uncertainty");
++        require(row[10].startsWith(fixture()["notes"].toString()+"\n"),"Chinese/comma/quote/newline round trip");
++        require(row[10].contains("pc_resolution_ms=1;on_action_id=E2E"),"resolution and original ON id");
++        require(row[10].contains("off_action_id=E2E")==!expectedOpen,"original OFF id only after OFF");
++        const int round=row[2].mid(1).toInt()-1;
++        require(round>=0 && round<rounds.size(),"event round identity");
++        require(row[6].toLongLong()>=rounds[round][2].toLongLong(),"event begins within round");
++        if (!expectedOpen) require(row[7].toLongLong()<=rounds[round][3].toLongLong(),"event end within round");
++    }
++    for (int i=0; i<rounds.size(); ++i) {
++        require(rounds[i][0]==QFileInfo(path).fileName() && rounds[i][1]==QString("R%1").arg(i+1),"round identities");
++        require(rounds[i][3].toLongLong()>=rounds[i][2].toLongLong(),"observed round end");
++        if (i) require(rounds[i-1][3]==rounds[i][2],"same button timestamp across round transition");
++    }
++    // 原审计的真实墙钟及操作ID与标准快照逐项配对，不能重新采样或补造OFF。
++    const auto audit=csv(path+"/p03_events.csv",QString::fromUtf8(bytes(path+"/p03_events.csv")).section('\n',0,0).count(',')+1);
++    for (const auto& row:rows) {
++        int on=0,off=0;
++        for (int i=1; i<audit.size(); ++i) {
++            const auto& a=audit[i];
++            const QString us=QString::number(QDateTime::fromString(a[4],Qt::ISODateWithMs).toMSecsSinceEpoch()*1000);
++            if (row[10].contains("on_action_id="+a[2])) { require(a[5]=="BLOCK_ON" && row[6]==us,"original ON time"); ++on; }
++            if (row[10].contains("off_action_id="+a[2])) { require(a[5]=="BLOCK_OFF" && row[7]==us,"original OFF time"); ++off; }
++        }
++        require(on==1 && off==(row[7].isEmpty()?0:1),"audit id pairing");
++    }
++    for (const auto& round:rounds) {
++        int start=0,end=0;
++        for (int i=1; i<audit.size(); ++i) {
++            const auto& a=audit[i]; if(a[1]!=round[1]) continue;
++            const QString us=QString::number(QDateTime::fromString(a[4],Qt::ISODateWithMs).toMSecsSinceEpoch()*1000);
++            if(a[5]=="ROUND_START") { require(round[2]==us,"round actual START time"); ++start; }
++            if(a[5].startsWith("ROUND_END")) { require(round[3]==us,"round actual END time"); ++end; }
++        }
++        require(start==1 && end==1,"round audit pairing");
++    }
++}
++inline void uiCase(QApplication& app, bool exitOpen, bool explicitOpenEnd=false) {
++    writeSyntheticConfig();
++    {
++        MainWindow window;
++        ExperimentLog log(app,window.experimentBridge(),window.e2Control(),50);
++        window.show(); window.activateWindow(); app.processEvents();
++        click(window,"e2Start");
++        const QString path=sessionPath();
++        auto* combo=window.findChild<QComboBox*>("e2EventType");
++        const QByteArray initial=bytes(path+"/events.csv");
++        combo->setFocus(); app.processEvents(); key(combo,Qt::Key_1);
++        auto* edit=window.findChild<QLineEdit*>(); edit->setFocus(); app.processEvents(); key(edit,Qt::Key_1);
++        auto* text=window.findChild<QPlainTextEdit*>(); text->setFocus(); app.processEvents(); key(text,Qt::Key_1);
++        require(bytes(path+"/events.csv")==initial,"editing/combo focus never triggers shortcut");
++        click(window,"e2Bs2"); click(window,"e2Off");
++        require(bytes(path+"/events.csv")==initial,"wrong target and OFF without ON rejected");
++        require(!window.e2Control().setEventType("INVALID"),"invalid type rejected");
++        const int total=exitOpen || explicitOpenEnd ? 1 : 6;
++        for(int i=0; i<total; ++i) {
++            choose(window,i%5);
++            const char* target=(i==0 || i==3 || i==4)?"e2Bs1":"e2Bs2";
++            click(window,target);
++            const auto openRows=csv(path+"/events.csv",11);
++            require(openRows.last()[3]==StandardEventLog::eventTypes()[i%5] && openRows.last()[7].isEmpty(),"ON stores selected type and blank end immediately");
++            const QByteArray opened=bytes(path+"/events.csv");
++            require(!combo->isEnabled(),"ON freezes actual selector");
++            require(!window.e2Control().setEventType("POWER_OFF"),"locked type setter rejects");
++            click(window,target); click(window,QString(target)=="e2Bs1"?"e2Bs2":"e2Bs1");
++            require(bytes(path+"/events.csv")==opened,"duplicate/reverse actions preserve snapshot");
++            if (exitOpen || explicitOpenEnd) {
++                if(explicitOpenEnd) click(window,"e2End");
++                break;
++            }
++            click(window,"e2Off");
++            const auto closedRows=csv(path+"/events.csv",11);
++            require(closedRows.last()[0]==openRows.last()[0] && !closedRows.last()[7].isEmpty(),"OFF updates same event id");
++            require(combo->isEnabled(),"OFF unlocks selector");
++            const QByteArray closed=bytes(path+"/events.csv"); click(window,"e2Off");
++            require(bytes(path+"/events.csv")==closed,"duplicate OFF does not rewrite");
++            if (i==1 || i==3) { QTest::qWait(160); click(window,"e2Next"); }
++        }
++        if (!exitOpen && !explicitOpenEnd) { QTest::qWait(160); click(window,"e2End"); }
++        require(window.grab().save(QDir::currentPath()+"/qt-controls.png"),"Qt widget screenshot");
++    }
++    verifyStandard(sessionPath(),exitOpen||explicitOpenEnd?1:6,exitOpen||explicitOpenEnd?1:3,exitOpen||explicitOpenEnd);
++}
++inline void rejectedConfig(QApplication& app, const QByteArray& config, bool missing=false) {
++    if (!missing) writeBytes(QDir::currentPath()+"/events_config.json",config);
++    QString notice;
++    {
++        GatewayBridge bridge; E2Control control; QWidget surface;
++        surface.show(); surface.setFocus(); app.processEvents();
++        QObject::connect(&control,&E2Control::noticeRaised,&surface,[&](const QString& text,bool error){if(error)notice=text;});
++        ExperimentLog log(app,bridge,control);
++        control.requestStart();
++        require(notice.startsWith("E2启动拒绝："),"invalid config visibly refuses E2");
++        const QString path=sessionPath();
++        require(!QFileInfo::exists(path+"/events.csv") && !QFileInfo::exists(path+"/rounds.csv"),"no fake standard data on invalid config");
++        key(&surface,Qt::Key_S);
++        bridge.rawTofReported(0x0102,0x1234,8.0f,0,1);
++        for (int k:{Qt::Key_L,Qt::Key_1,Qt::Key_2,Qt::Key_3,Qt::Key_4,Qt::Key_E}) key(&surface,k);
++    }
++    require(csv(sessionPath()+"/event_log.csv",9).size()==8,"ordinary P03 still records complete seven-key sequence");
++    require(bytes(sessionPath()+"/p03_events.csv").count('\n')==1,"invalid E2 emits no audit operations");
++}
++inline void writerGuards() {
++    writeSyntheticConfig();
++    const QString session=QUuid::createUuid().toString(QUuid::WithoutBraces);
++    const QString path=QDir::currentPath()+"/p03_logs/"+session;
++    require(QDir().mkpath(path),"writer test directory");
++    const QString time="2026-12-09T12:34:56.789Z";
++    QString error;
++    for(const QString& name:{QString("events.csv"),QString("rounds.csv")}) {
++        writeBytes(path+'/'+name,"SENTINEL\n");
++        StandardEventLog writer(session);
++        require(!writer.begin(time,error),"initial overwrite refused");
++        require(bytes(path+'/'+name)=="SENTINEL\n","existing bytes preserved");
++        require(QFile::remove(path+'/'+name),"remove owned sentinel");
++    }
++    StandardEventLog unsafe("../escape"); require(!unsafe.begin(time,error),"no arbitrary output path");
++    StandardEventLog writer(session);
++    require(!writer.begin("invalid",error),"invalid UTC refused");
++    require(writer.begin(time,error),"valid begin");
++    require(!writer.begin(time,error),"cannot reinitialize own files");
++    require(!writer.openEvent("INVALID","BS1",time,"E2E1",error),"bad event enum");
++    require(!writer.openEvent("OCCLUSION","BS255",time,"E2E1",error),"unconfigured target");
++    require(writer.openEvent("OCCLUSION","BS1",time,"E2E1",error),"valid ON");
++    require(!writer.openEvent("STOP_TX","BS2",time,"E2E2",error),"duplicate ON");
++    const QByteArray opened=bytes(path+"/events.csv");
++    require(!writer.closeEvent("2026-12-09T12:34:55.789Z","E2E2",error),"UTC clock regression rejected");
++    require(bytes(path+"/events.csv")==opened,"clock error preserves open interval");
++    require(writer.closeEvent(time,"E2E2",error),"same-ms OFF allowed, resolution not fabricated");
++    require(!writer.closeEvent(time,"E2E3",error),"duplicate OFF");
++    require(writer.finishRound(time,error),"round end");
++    require(!writer.openEvent("OCCLUSION","BS1",time,"E2E4",error),"ON after round end");
++}
++inline int run(QApplication& app) {
++    require(QDir::currentPath().startsWith("/tmp/"),"run tests in /tmp");
++    const QString root=QDir::currentPath();
++    auto enter=[&](const QString& name) {
++        const QString path=root+'/'+name;
++        require(!QFileInfo::exists(path) && QDir().mkpath(path),"fresh test case directory");
++        require(QDir::setCurrent(path),"enter case");
++    };
++    enter("ui-all-types"); uiCase(app,false);
++    enter("ui-exit-open"); uiCase(app,true);
++    enter("ui-end-open"); uiCase(app,false,true);
++    enter("missing-config"); rejectedConfig(app,{},true);
++    QList<QByteArray> bad{"{", "[]", "{\"time_uncert_ms\":NaN}"};
++    auto add=[&](QJsonObject obj){bad<<QJsonDocument(obj).toJson();};
++    auto obj=fixture(); obj.remove("time_uncert_ms"); add(obj);
++    for (const QJsonValue& value:QList<QJsonValue>{-1,1e12+1,"12.5",true,QJsonValue()}) { obj=fixture(); obj["time_uncert_ms"]=value; add(obj); }
++    for (const QJsonValue& value:QList<QJsonValue>{42,QString(QChar(0)),QString(QChar(0xd800))}) { obj=fixture(); obj["notes"]=value; add(obj); }
++    for (const QString& invalid:QStringList{"BS0","BS256","BS01","other"}) {
++        obj=fixture(); auto anchors=obj["anchor_addresses"].toObject(); anchors[invalid]="0x5555"; obj["anchor_addresses"]=anchors; add(obj);
++    }
++    for (const QJsonValue& value:QList<QJsonValue>{"0x0000","0x10000","0x1234",23,"junk"}) {
++        obj=fixture(); auto anchors=obj["anchor_addresses"].toObject(); anchors["BS2"]=value; obj["anchor_addresses"]=anchors; add(obj);
++    }
++    obj=fixture(); obj["anchor_addresses"]=QJsonObject{{"BS1","0x1234"}}; add(obj);
++    obj=fixture(); obj["anchor_addresses"]="BS1"; add(obj);
++    obj=fixture(); obj["unexpected"]=1; add(obj);
++    for(int i=0;i<bad.size();++i) { enter(QString("invalid-%1").arg(i)); rejectedConfig(app,bad[i]); }
++    enter("writer-guards"); writerGuards();
++    enter("zero-uncertainty"); obj=fixture(); obj["time_uncert_ms"]=0;
++    writeBytes(QDir::currentPath()+"/events_config.json",QJsonDocument(obj).toJson());
++    { GatewayBridge bridge; E2Control control; ExperimentLog log(app,bridge,control); control.requestStart(); control.requestAction(Qt::Key_1); control.requestEnd(); }
++    require(csv(sessionPath()+"/events.csv",11).last()[9]=="0","explicit zero uncertainty accepted");
++    require(QDir::setCurrent(root),"restore test directory");
++    qInfo().noquote()<<"PASS STANDARD: real Qt mouse dropdown/buttons, all 5 types, exact CSV, rounds, open exit/end, audit time/ID pairing, config rejection, file/clock guards"<<root;
++    return 0;
++}
++} // namespace StandardEventsTests
+--- /dev/null
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_compatibility.py
+@@ -0,0 +1,555 @@
++"""回放事件兼容契约：独立构造 CSV/JSON，不从实现的字段或别名表生成预期。
++
++所有时钟、地址、独立性声明均为临时模拟输入，不表示真实实验校准；仅检验
++loader 的解析、换算及 round 作用域，不检验统计口径，不修改配置或历史数据。
++标准读取器仍须 exact11；兼容入口不能将未知误差、未校验地址伪装成已知证据。
++"""
++from __future__ import annotations
++
++import csv
++from decimal import Decimal
++import json
++
++import pytest
++
++from v1_hierarchical import event_csv
++from v1_hierarchical.workspace_paths import WORKSPACE_ROOT
++
++
++def test_published_five_type_two_round_example_matches_real_loader():
++    directory = WORKSPACE_ROOT / "04_data_and_schemas/01_schemas_and_protocols/05_events_v1"
++    events, reason = event_csv.load_evaluation_events(
++        directory / "events.types.synthetic.csv", directory / "event_context.rounds.synthetic.json",
++        {"timestamp_origin_us": 0, "boot_id": 1, "evidence": "DETERMINISTIC_SYNTHETIC"},
++        ["BS1", "BS2", "BS3", "BS4"])
++    assert reason == ""
++    assert [e["event_type"] for e in events] == ["occlusion", "stop_tx", "power_off", "comm_drop", "node_reboot"]
++    assert [(e["round_id"], e["round_start_s"], e["round_end_s"]) for e in events] == [
++        ("R1", 0, 10), ("R1", 0, 10), ("R1", 0, 10), ("R2", 10, 20), ("R2", 10, 20)]
++    assert events[-1]["end_s"] is None
++
++
++STANDARD = (
++    "event_id", "session_id", "round_id", "event_type", "target_bs_idx",
++    "target_bs_addr", "start_ts_pc_us", "end_ts_pc_us", "confirm_source",
++    "time_uncert_ms", "notes",
++)
++LEGACY = ("anchor_id", "event_type", "start_s", "end_s", "independent_truth")
++KINDS = ("OCCLUSION", "STOP_TX", "POWER_OFF", "COMM_DROP", "NODE_REBOOT", "BIAS", "DROPOUT")
++METADATA = {"timestamp_origin_us": 123456789, "boot_id": 7}
++# 故意将插入顺序与编号相反，禁止通过枚举配置顺序猜测地址。
++ANCHORS = {"BS2": {}, "BS1": {}}
++PC_ORIGIN = 1700000000000000
++
++
++def standard_row(**changes):
++    """给出完整字符串输入，覆盖项不做修复，确保坏数据确实到达被测入口。"""
++    row = {
++        "event_id": "17", "session_id": "session-A", "round_id": "R1",
++        "event_type": "OCCLUSION", "target_bs_idx": "1", "target_bs_addr": "0x02",
++        "start_ts_pc_us": "1700000007250001", "end_ts_pc_us": "1700000009000011",
++        "confirm_source": "VIDEO_REVIEW", "time_uncert_ms": "1.25", "notes": "独立复核,非自动推断",
++    }
++    row.update(changes)
++    return row
++
++
++def legacy_row(**changes):
++    """旧五列明确表达相对秒；首事件不在零秒，避免错误原点碰巧通过。"""
++    row = {"anchor_id": "BS1", "event_type": "occlusion", "start_s": "7.250001",
++           "end_s": "9.000011", "independent_truth": "1"}
++    row.update(changes)
++    return row
++
++
++def context_row(**changes):
++    """exact8 独立对时声明；设备原点与 PC 原点不同且不等于第一条事件。"""
++    row = {
++        "session_id": "session-A", "round_id": "R1",
++        "timestamp_origin_pc_us": PC_ORIGIN, "timestamp_origin_us": 123456789,
++        "boot_id": 7, "anchor_addresses": {"BS1": "0x02", "BS2": "0x04"},
++        "alignment_source": "EXTERNAL_TRIGGER", "alignment_uncert_ms": "0.25",
++    }
++    row.update(changes)
++    return row
++
++
++def write_csv(tmp_path, fields, rows):
++    """直接使用标准库写测试输入，不经被测 writer 校验或规范化。"""
++    path = tmp_path / "events.csv"
++    with path.open("w", encoding="utf-8", newline="") as stream:
++        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
++        writer.writeheader()
++        writer.writerows(rows)
++    return path
++
++
++@pytest.fixture
++def load(tmp_path):
++    """只在 pytest 临时目录落盘，返回兼容入口的原始二元结果。"""
++    def invoke(fields, rows, context=None):
++        path = write_csv(tmp_path, fields, rows)
++        context_path = None
++        if context is not None:
++            context_path = tmp_path / "context.json"
++            context_path.write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8")
++        return event_csv.load_evaluation_events(path, context_path, METADATA, ANCHORS)
++    return invoke
++
++
++def test_original_exact11_sample_is_read_completely(tmp_path, load):
++    """保留用户原始十一列样例的全部证据字段，再独立验证对时结果。"""
++    values = (
++        "1", "exp2_p3_e2_20261210", "R1", "OCCLUSION", "1", "0x02",
++        "1733820120000000", "1733820240000000", "MANUAL_BTN", "200.0",
++        "BS1挡板到位_距基站0.3m_其余链路净空",
++    )
++    expected = dict(zip(STANDARD, values))
++    path = write_csv(tmp_path, STANDARD, [expected])
++    assert event_csv.read_events(path) == [expected]
++    events, reason = load(STANDARD, [expected], context_row(
++        session_id="exp2_p3_e2_20261210", timestamp_origin_pc_us=1733820116750000))
++    assert reason == ""
++    assert events == [dict(expected, event_type="occlusion", anchor_id="BS1",
++                           start_s=3.25, end_s=123.25, aligned_time_uncert_ms=200.25)]
++
++
++@pytest.mark.parametrize("kind", KINDS)
++def test_exact11_accepts_all_new_and_legacy_event_enums(tmp_path, load, kind):
++    """五种新枚举及 BIAS/DROPOUT 都合法；标准文件大小写契约不被放宽。"""
++    row = standard_row(event_type=kind)
++    assert event_csv.read_events(write_csv(tmp_path, STANDARD, [row])) == [row]
++    events, reason = load(STANDARD, [row], context_row())
++    assert reason == ""
++    assert events == [dict(row, event_type=kind.lower(), anchor_id="BS1",
++                           start_s=7.250001, end_s=9.000011, aligned_time_uncert_ms=1.5)]
++
++
++@pytest.mark.parametrize("kind", KINDS)
++@pytest.mark.parametrize("lowercase", [False, True])
++def test_old_five_accepts_new_and_legacy_enum_names(load, kind, lowercase):
++    """仅兼容入口容忍旧版小写，不能把旧 BIAS/DROPOUT 改成另一事件类型。"""
++    events, reason = load(LEGACY, [legacy_row(event_type=kind.lower() if lowercase else kind)])
++    assert reason == ""
++    assert events[0]["event_type"] == kind.lower()
++
++
++# 这些是人工逐列指定的外部接口表头，不能从 event_csv.ALIASES 推导输入或预期。
++ALIAS_CASES = (
++    (("id", "session", "round", "type", "target_idx", "anchor_addr", "start_us", "end_us",
++      "source", "uncertainty_ms", "note"), "1"),
++    (("id", "session", "round", "event", "anchor_idx", "bs_addr", "start_pc_us", "end_pc_us",
++      "source", "time_uncertainty_ms", "note"), "1"),
++    (("id", "session", "round", "type", "target_anchor", "anchor_addr", "start_us", "end_us",
++      "source", "uncertainty_ms", "note"), "BS1"),
++    (("id", "session", "round", "event", "target_bs", "bs_addr", "start_pc_us", "end_pc_us",
++      "source", "time_uncertainty_ms", "note"), "BS1"),
++)
++
++
++@pytest.mark.parametrize("fields,target", ALIAS_CASES)
++def test_explicit_alias_headers_have_independent_canonical_expectations(load, fields, target):
++    """每组别名都验证全部标准输出，而不是只验证不抛异常。"""
++    values = ("17", "session-A", "R1", "occlusion", target, "0x02",
++              "1700000007250001", "1700000009000011", "VIDEO_REVIEW", "1.25", "独立复核,非自动推断")
++    events, reason = load(fields, [dict(zip(fields, values))], context_row())
++    assert reason == ""
++    assert events == [dict(standard_row(), event_type="occlusion", anchor_id="BS1",
++                           start_s=7.250001, end_s=9.000011, aligned_time_uncert_ms=1.5)]
++
++
++def test_old_five_without_context_keeps_relative_time_and_unknown_evidence(load):
++    """缺少独立地址/会话绑定时必须显式标注，未知误差不得写成零。"""
++    events, reason = load(LEGACY, [legacy_row(), legacy_row(anchor_id="BS2", start_s="2", end_s="3")])
++    assert reason == ""
++    assert [(row["start_s"], row["end_s"]) for row in events] == [(7.250001, 9.000011), (2.0, 3.0)]
++    assert [row["anchor_id"] for row in events] == ["BS1", "BS2"]
++    assert [row["event_id"] for row in events] == ["1", "2"]
++    for row in events:
++        assert row["session_id"] == row["round_id"] == "LEGACY_UNSPECIFIED"
++        assert row["target_bs_addr"] == ""
++        assert row["start_ts_pc_us"] == row["end_ts_pc_us"] == ""
++        assert "unverified" in row["notes"].lower()
++        assert "unknown" in row["notes"].lower()
++        assert row["aligned_time_uncert_ms"] is None
++        assert row["time_uncert_ms"] in (None, "")
++        assert row["confirm_source"] == "LEGACY_INDEPENDENT_TRUTH"
++
++
++@pytest.mark.parametrize("with_context", [False, True])
++@pytest.mark.parametrize("uncertainty", [None, "", "UNKNOWN", "1.25"])
++def test_legacy_uncertainty_is_optional_but_never_fabricated(load, with_context, uncertainty):
++    """未知误差即使有已知对时误差也仍未知；已知旧扩展列自动参与毫秒求和。"""
++    fields, row = LEGACY, legacy_row()
++    if uncertainty is not None:
++        fields += ("time_uncert_ms",)
++        row["time_uncert_ms"] = uncertainty
++    events, reason = load(fields, [row], context_row() if with_context else None)
++    assert reason == ""
++    event = events[0]
++    if uncertainty == "1.25":
++        assert Decimal(event["time_uncert_ms"]) == Decimal("1.25")
++        assert event["aligned_time_uncert_ms"] == (1.5 if with_context else 1.25)
++    else:
++        assert event["aligned_time_uncert_ms"] is None
++        assert event["time_uncert_ms"] in (None, "")
++        assert "unknown" in event["notes"].lower()
++
++
++@pytest.mark.parametrize("with_context", [False, True])
++@pytest.mark.parametrize("untrusted_index", [0, 1])
++@pytest.mark.parametrize("with_source", [False, True])
++def test_any_independent_truth_zero_disables_every_event(load, with_context, untrusted_index, with_source):
++    """不能只删不可信行而继续统计，其 0 标记也不能被显式可信 source 覆盖。"""
++    rows = [legacy_row(), legacy_row(anchor_id="BS2")]
++    rows[untrusted_index]["independent_truth"] = "0"
++    fields = LEGACY
++    if with_source:
++        fields += ("source",)
++        for row in rows:
++            row["source"] = "VIDEO_REVIEW"
++    events, reason = load(fields, rows, context_row() if with_context else None)
++    assert events == []
++    assert "independent" in reason.lower()
++
++
++@pytest.mark.parametrize("with_context", [False, True])
++def test_legacy_without_any_independence_field_is_rejected(load, with_context):
++    """不允许因为旧格式省略证据来源，就默认为独立真值。"""
++    row = legacy_row()
++    del row["independent_truth"]
++    with pytest.raises(ValueError):
++        load(LEGACY[:-1], [row], context_row() if with_context else None)
++
++
++@pytest.mark.parametrize("value", ["", "true", "2", "-1"])
++def test_independent_truth_requires_explicit_binary_flag(load, value):
++    """独立性不能靠 Python 真值性把任意非空字符串解释为真。"""
++    with pytest.raises(ValueError):
++        load(LEGACY, [legacy_row(independent_truth=value)])
++
++
++def test_relative_to_pc_uses_only_explicit_origin_and_preserves_order(load):
++    """首事件不等于最早事件，微秒和非零设备原点不能引入额外偏移。"""
++    events, reason = load(LEGACY, [legacy_row(), legacy_row(start_s="2", end_s="3")], context_row())
++    assert reason == ""
++    assert [(e["start_ts_pc_us"], e["end_ts_pc_us"]) for e in events] == [
++        ("1700000007250001", "1700000009000011"), ("1700000002000000", "1700000003000000")]
++    assert [(e["start_s"], e["end_s"]) for e in events] == [(7.250001, 9.000011), (2.0, 3.0)]
++    for event in events:
++        assert (event["session_id"], event["round_id"], event["target_bs_addr"]) == ("session-A", "R1", "0x02")
++        assert event["aligned_time_uncert_ms"] is None
++
++
++@pytest.mark.parametrize("fields,row", [
++    (STANDARD, standard_row()),
++    (ALIAS_CASES[0][0], dict(zip(ALIAS_CASES[0][0], (
++        "17", "session-A", "R1", "OCCLUSION", "1", "0x02", "1700000007250001",
++        "1700000009000011", "VIDEO_REVIEW", "1.25", "")))),
++])
++def test_pc_timestamps_never_infer_missing_context(load, fields, row):
++    """PC 格式即使含完整会话与地址，也没有可凭空推断的设备时钟对齐。"""
++    with pytest.raises(ValueError):
++        load(fields, [row])
++
++
++@pytest.mark.parametrize("change", [
++    {"target_bs_addr": "0x04"}, {"anchor_idx": "2"}, {"anchor_id": "BS99"},
++    {"target_bs_addr": "0x00"},
++])
++def test_legacy_target_address_index_and_anchor_are_cross_validated(load, change):
++    """地址与编号的证据必须一致；未知 BS 与零地址不能当作已校验目标。"""
++    row = legacy_row(**change)
++    fields = LEGACY + tuple(key for key in change if key not in LEGACY)
++    with pytest.raises(ValueError):
++        load(fields, [row], context_row())
++
++
++@pytest.mark.parametrize("row", [standard_row(target_bs_addr="0x04"), standard_row(target_bs_idx="99")])
++def test_standard_target_is_cross_validated_against_context(load, row):
++    """标准十一列也不能绕过独立 context 的地址映射。"""
++    with pytest.raises(ValueError):
++        load(STANDARD, [row], context_row())
++
++
++def test_legacy_supplied_address_without_context_is_not_trusted(load):
++    """旧五列可不传地址；一旦声称具体地址，则必须提供交叉校验依据。"""
++    with pytest.raises(ValueError):
++        load(LEGACY + ("anchor_addr",), [legacy_row(anchor_addr="0x02")])
++
++
++def test_unknown_legacy_anchor_without_context_is_rejected(load):
++    """缺少 context 不代表允许把未配置的目标加入回放。"""
++    with pytest.raises(ValueError):
++        load(LEGACY, [legacy_row(anchor_id="BS99")])
++
++
++@pytest.mark.parametrize("left,right,canonical,value", [
++    ("id", "event_id", "event_id", "17"),
++    ("session", "session_id", "session_id", "session-A"),
++    ("round", "round_id", "round_id", "R1"),
++    ("type", "event_type", "event_type", "OCCLUSION"),
++    ("type", "event", "event_type", "OCCLUSION"),
++    ("target_idx", "anchor_idx", "target_bs_idx", "1"),
++    ("anchor_addr", "bs_addr", "target_bs_addr", "0x02"),
++    ("start_us", "start_pc_us", "start_ts_pc_us", "1700000007250001"),
++    ("end_us", "end_pc_us", "end_ts_pc_us", "1700000009000011"),
++    ("source", "confirm_source", "confirm_source", "VIDEO_REVIEW"),
++    ("uncertainty_ms", "time_uncertainty_ms", "time_uncert_ms", "1.25"),
++    ("note", "notes", "notes", "相同说明"),
++    ("target_anchor", "target_bs", "target_bs_idx", "BS1"),
++])
++def test_duplicate_semantic_aliases_are_rejected_even_when_equal(load, left, right, canonical, value):
++    """每个别名单独使用都合法；二者同时出现才应因歧义拒绝，避免无效值假阳性。"""
++    base = standard_row()
++    del base[canonical]
++    for alias in (left, right):
++        single = dict(base, **{alias: value})
++        events, reason = load(tuple(single), [single], context_row())
++        assert reason == "" and len(events) == 1
++    row = dict(base, **{left: value, right: value})
++    with pytest.raises(ValueError, match="alias"):
++        load(tuple(row), [row], context_row())
++
++
++def test_duplicate_literal_header_is_rejected(tmp_path):
++    """DictReader 会覆盖同名列，loader 必须在覆盖后仍检查原始表头。"""
++    path = write_csv(tmp_path, LEGACY + ("anchor_id",), [legacy_row()])
++    with pytest.raises(ValueError):
++        event_csv.load_evaluation_events(path, None, METADATA, ANCHORS)
++
++
++@pytest.mark.parametrize("changes", [
++    {"start_us": "1700000007250001"}, {"end_us": "1700000009000011"},
++    {"start_ts_pc_ms": "1700000007250"}, {"end_ts_pc_ms": "1700000009000"},
++    {"time_uncert_ms": "1", "event_uncertainty_s": "0.001"},
++])
++def test_relative_time_and_uncertainty_unit_conflicts_are_rejected(load, changes):
++    """禁止秒/PC 混用或两种不确定度列同时出现，不能择一猜单位。"""
++    with pytest.raises(ValueError):
++        load(LEGACY + tuple(changes), [legacy_row(**changes)], context_row())
++
++
++@pytest.mark.parametrize("prefix", ["start", "end"])
++def test_duplicate_pc_millisecond_and_microsecond_fields_are_rejected(load, prefix):
++    """同一端点同时声明 ms/us 即为冲突，即使两值换算后相同。"""
++    extra = prefix + "_ts_pc_ms"
++    row = standard_row(start_ts_pc_us="1700000007250000", end_ts_pc_us="1700000009000000",
++                       **{extra: "1700000007250" if prefix == "start" else "1700000009000"})
++    with pytest.raises(ValueError, match="Conflicting"):
++        load(STANDARD + (extra,), [row], context_row())
++
++
++@pytest.mark.parametrize("unit,values,expected", [
++    ("ms", ("1700000007250", "1700000009000"), (7.25, 9.0)),
++    ("us", ("1700000007250001", "1700000009000011"), (7.250001, 9.000011)),
++])
++def test_explicit_pc_units_convert_without_magnitude_guessing(load, unit, values, expected):
++    """按显式字段单位换算，us 保留尾数，不以数值大小猜 ms/us。"""
++    fields = ("anchor_id", "event_type", "start_ts_pc_" + unit, "end_ts_pc_" + unit,
++              "independent_truth", "time_uncert_ms")
++    row = dict(zip(fields, ("BS1", "STOP_TX", *values, "1", "2.5")))
++    events, reason = load(fields, [row], context_row())
++    assert reason == ""
++    event = events[0]
++    assert (event["start_s"], event["end_s"]) == expected
++    assert (event["start_ts_pc_us"], event["end_ts_pc_us"]) == (
++        ("1700000007250000", "1700000009000000") if unit == "ms" else values)
++    assert event["aligned_time_uncert_ms"] == 2.75
++
++
++@pytest.mark.parametrize("with_context", [False, True])
++def test_seconds_uncertainty_converts_to_milliseconds(load, with_context):
++    """事件误差秒乘 1000；只有显式 context 的毫秒对时误差才能额外相加。"""
++    events, reason = load(LEGACY + ("event_uncertainty_s",),
++                          [legacy_row(event_uncertainty_s="0.00125")],
++                          context_row() if with_context else None)
++    assert reason == ""
++    assert Decimal(events[0]["time_uncert_ms"]) == Decimal("1.25")
++    assert events[0]["aligned_time_uncert_ms"] == (1.5 if with_context else 1.25)
++
++
++@pytest.mark.parametrize("field", ["start_s", "end_s"])
++@pytest.mark.parametrize("value", ["NaN", "Inf", "-Infinity"])
++@pytest.mark.parametrize("with_context", [False, True])
++def test_nonfinite_relative_times_are_rejected(load, field, value, with_context):
++    """相对秒同样必须有限，NaN 不能绕过起止顺序校验。"""
++    with pytest.raises(ValueError):
++        load(LEGACY, [legacy_row(**{field: value})], context_row() if with_context else None)
++
++
++@pytest.mark.parametrize("field", ["time_uncert_ms", "event_uncertainty_s"])
++@pytest.mark.parametrize("value", ["NaN", "Inf", "-Infinity", "-0.001"])
++@pytest.mark.parametrize("with_context", [False, True])
++def test_nonfinite_or_negative_uncertainty_is_rejected(load, field, value, with_context):
++    """两种误差单位都必须有限非负，不能 abs、截零或假装未知。"""
++    with pytest.raises(ValueError):
++        load(LEGACY + (field,), [legacy_row(**{field: value})], context_row() if with_context else None)
++
++
++@pytest.mark.parametrize("unit", ["us", "ms"])
++@pytest.mark.parametrize("prefix", ["start", "end"])
++@pytest.mark.parametrize("value", ["-1", "+1", "NaN", "Inf", "1.5"])
++def test_signed_or_noninteger_pc_times_are_rejected(load, unit, prefix, value):
++    """绝对 PC 时间是无符号整数字面量，兼容路径不能放松该语法。"""
++    fields = ("anchor_id", "event_type", "start_ts_pc_" + unit, "end_ts_pc_" + unit, "independent_truth")
++    ticks = "1700000008000000" if unit == "us" else "1700000008000"
++    row = dict(zip(fields, ("BS1", "OCCLUSION", ticks, ticks, "1")))
++    row[prefix + "_ts_pc_" + unit] = value
++    with pytest.raises(ValueError):
++        load(fields, [row], context_row())
++
++
++@pytest.mark.parametrize("with_context", [False, True])
++def test_legacy_open_end_stays_open_and_backward_end_is_rejected(load, with_context):
++    """未结束事件不得补为起点或回放尾部；倒置区间不得交换端点修复。"""
++    context = context_row() if with_context else None
++    events, reason = load(LEGACY, [legacy_row(end_s="")], context)
++    assert reason == ""
++    assert events[0]["end_s"] is None
++    assert events[0]["end_ts_pc_us"] == ""
++    with pytest.raises(ValueError):
++        load(LEGACY, [legacy_row(end_s="7.25")], context)
++
++
++def test_standard_open_end_and_backward_end(load):
++    """标准十一列在兼容入口仍保持开区间与倒置拒绝契约。"""
++    events, reason = load(STANDARD, [standard_row(end_ts_pc_us="")], context_row())
++    assert reason == "" and events[0]["end_s"] is None
++    with pytest.raises(ValueError):
++        load(STANDARD, [standard_row(end_ts_pc_us="1700000007250000")], context_row())
++
++
++@pytest.mark.parametrize("change", [
++    {"timestamp_origin_us": 0}, {"boot_id": 8},
++    {"anchor_addresses": {"BS1": "0x02", "BS2": "0x02"}},
++    {"anchor_addresses": {"BS1": "0x02"}}, {"unexpected": 1},
++])
++def test_legacy_context_retains_exact_schema_and_metadata_checks(load, change):
++    """旧事件也必须校验 boot、设备原点及一一地址映射，不是只借 PC 原点。"""
++    with pytest.raises(ValueError):
++        load(LEGACY, [legacy_row()], context_row(**change))
++
++
++def test_legacy_context_requires_all_exact8_fields(load):
++    """丢失独立对时来源不能由旧版适配层悄悄补齐。"""
++    context = context_row()
++    del context["alignment_source"]
++    with pytest.raises(ValueError):
++        load(LEGACY, [legacy_row()], context)
++
++
++@pytest.mark.parametrize("fields,row", [(STANDARD, standard_row()), (LEGACY, legacy_row())])
++def test_context_without_round_bounds_is_accepted_without_inference(load, fields, row):
++    """exact8 仍合法，但事件起止或第一条事件都不能充当 round 统计窗口。"""
++    events, reason = load(fields, [row], context_row())
++    assert reason == ""
++    assert "round_start_s" not in events[0]
++    assert "round_end_s" not in events[0]
++
++
++@pytest.mark.parametrize("missing", ["round_start_ts_pc_us", "round_end_ts_pc_us"])
++@pytest.mark.parametrize("fields,row", [(STANDARD, standard_row()), (LEGACY, legacy_row())])
++def test_round_bounds_must_be_paired(load, missing, fields, row):
++    """仅给一个边界时没有独立窗口，必须报错而不是猜另一个端点。"""
++    context = context_row(round_start_ts_pc_us=PC_ORIGIN, round_end_ts_pc_us=PC_ORIGIN + 10_000_000)
++    del context[missing]
++    with pytest.raises(ValueError):
++        load(fields, [row], context)
++
++
++@pytest.mark.parametrize("end", [PC_ORIGIN, PC_ORIGIN - 1])
++def test_round_bounds_reject_empty_or_backward_interval(load, end):
++    """零长度或倒置的显式 round 均不构成合法评价窗口。"""
++    with pytest.raises(ValueError):
++        load(STANDARD, [standard_row()], context_row(
++            round_start_ts_pc_us=PC_ORIGIN, round_end_ts_pc_us=end))
++
++
++def test_overlapping_rounds_are_rejected(load):
++    """同会话内 round 不得重叠，即使事件本身没有相交。"""
++    contexts = [context_row(round_start_ts_pc_us=PC_ORIGIN, round_end_ts_pc_us=PC_ORIGIN + 10_000_000),
++                context_row(round_id="R2", round_start_ts_pc_us=PC_ORIGIN + 9_000_000,
++                            round_end_ts_pc_us=PC_ORIGIN + 20_000_000)]
++    with pytest.raises(ValueError):
++        load(STANDARD, [standard_row()], contexts)
++
++
++def test_other_session_context_cannot_hide_same_session_round_overlap(load):
++    """多个会话的上下文排序交错时，仍须逐会话检测窗口重叠。"""
++    contexts = [context_row(round_start_ts_pc_us=PC_ORIGIN, round_end_ts_pc_us=PC_ORIGIN + 10_000_000),
++                context_row(session_id="session-B", round_start_ts_pc_us=PC_ORIGIN + 4_000_000,
++                            round_end_ts_pc_us=PC_ORIGIN + 5_000_000),
++                context_row(round_id="R2", round_start_ts_pc_us=PC_ORIGIN + 9_000_000,
++                            round_end_ts_pc_us=PC_ORIGIN + 20_000_000)]
++    with pytest.raises(ValueError):
++        load(STANDARD, [standard_row()], contexts)
++
++
++@pytest.mark.parametrize("legacy", [False, True])
++def test_round_bounds_are_attached_to_every_event_in_its_own_scope(load, legacy):
++    """相邻 round 可共用边界和 event_id；输出窗口来自上下文，不来自事件。"""
++    contexts = [context_row(round_start_ts_pc_us=PC_ORIGIN, round_end_ts_pc_us=PC_ORIGIN + 10_000_000),
++                context_row(round_id="R2", round_start_ts_pc_us=PC_ORIGIN + 10_000_000,
++                            round_end_ts_pc_us=PC_ORIGIN + 20_000_000)]
++    if legacy:
++        fields = LEGACY + ("id", "session", "round")
++        rows = [legacy_row(id="17", session="session-A", round="R1"),
++                legacy_row(id="17", session="session-A", round="R2", start_s="12", end_s="13")]
++    else:
++        fields = STANDARD
++        rows = [standard_row(), standard_row(round_id="R2", start_ts_pc_us="1700000012000000",
++                                             end_ts_pc_us="1700000013000000")]
++    events, reason = load(fields, rows, contexts)
++    assert reason == ""
++    assert [(e["round_id"], e["round_start_s"], e["round_end_s"]) for e in events] == [
++        ("R1", 0.0, 10.0), ("R2", 10.0, 20.0)]
++    assert [(e["start_s"], e["end_s"]) for e in events] == [(7.250001, 9.000011), (12.0, 13.0)]
++
++
++@pytest.mark.parametrize("start,end", [("-0.000001", "1"), ("10", ""), ("7", "10.000001")])
++def test_events_cannot_escape_their_explicit_round(load, start, end):
++    """起点采用左闭右开范围，闭合事件结束可落在窗口右边界但不能超过。"""
++    with pytest.raises(ValueError):
++        load(LEGACY, [legacy_row(start_s=start, end_s=end)], context_row(
++            round_start_ts_pc_us=PC_ORIGIN, round_end_ts_pc_us=PC_ORIGIN + 10_000_000))
++
++
++@pytest.mark.parametrize("end", ["", "10"])
++def test_round_start_and_end_boundaries_and_open_event_are_preserved(load, end):
++    """明确 round 边界不意味着可以替未结束事件编造 end_s。"""
++    events, reason = load(LEGACY, [legacy_row(start_s="0", end_s=end)], context_row(
++        round_start_ts_pc_us=PC_ORIGIN, round_end_ts_pc_us=PC_ORIGIN + 10_000_000))
++    assert reason == ""
++    assert events[0]["start_s"] == 0
++    assert events[0]["end_s"] == (None if end == "" else 10.0)
++    assert (events[0]["round_start_s"], events[0]["round_end_s"]) == (0.0, 10.0)
++
++
++@pytest.mark.parametrize("mode", ["ambiguous", "unknown-round", "duplicate-context", "duplicate-event"])
++def test_legacy_round_and_identity_ambiguities_are_rejected(load, mode):
++    """缺失 scope 只能由唯一显式上下文补足；不允许按事件时间猜 round。"""
++    contexts = [context_row(), context_row(round_id="R2")]
++    fields, rows = LEGACY, [legacy_row()]
++    if mode == "unknown-round":
++        fields += ("round",)
++        rows = [legacy_row(round="R3")]
++    elif mode == "duplicate-context":
++        contexts = [context_row(), context_row()]
++    elif mode == "duplicate-event":
++        contexts = context_row()
++        fields += ("id",)
++        rows = [legacy_row(id="1"), legacy_row(id="1")]
++    with pytest.raises(ValueError):
++        load(fields, rows, contexts)
++
++
++@pytest.mark.parametrize("fields,row", [(LEGACY, legacy_row()),
++    (LEGACY + ("time_uncert_ms",), legacy_row(time_uncert_ms="1")),
++    (ALIAS_CASES[0][0], dict(zip(ALIAS_CASES[0][0], (
++        "17", "session-A", "R1", "OCCLUSION", "1", "0x02", "1700000007250001",
++        "1700000009000011", "VIDEO_REVIEW", "1.25", ""))))])
++def test_standard_reader_still_rejects_legacy_and_alias_headers(tmp_path, fields, row):
++    """新增兼容入口绝不能放宽 read_events；原测试文件中的严格测试保持原样。"""
++    with pytest.raises(ValueError):
++        event_csv.read_events(write_csv(tmp_path, fields, [row]))
+--- /dev/null
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_sensitivity.py
+@@ -0,0 +1,344 @@
++"""事件不确定度/分轮解析数值回归：只构造临时标注，不改配置、算法或历史数据。
++
++标准 11 列通过真实 parser/evaluate 端到端验证；legacy 未知不确定度另用解析结果构造，
++确保未知值不会隐式补零。调度、异常分类和检测成功都不能因类型切片而改变口径。
++"""
++from __future__ import annotations
++
++import json
++import math
++import unittest
++from unittest.mock import patch
++
++from v1_hierarchical import evaluate
++from v1_hierarchical.tests import test_evaluate as fixtures
++
++
++class EventSensitivityTests(unittest.TestCase):
++    """复用原测试夹具但不继承测试方法，避免重复执行旧测试。"""
++
++    setUp = fixtures.EvaluateTests.setUp
++    attempts = fixtures.EvaluateTests.attempts
++    rows = fixtures.EvaluateTests.rows
++    diagnostics = fixtures.EvaluateTests.diagnostics
++    csv_file = fixtures.EvaluateTests.csv_file
++    truth = fixtures.EvaluateTests.truth
++    events = fixtures.EvaluateTests.events
++    evaluate = fixtures.EvaluateTests.evaluate
++    output = fixtures.EvaluateTests.output
++
++    def event(self, start=1, end=2, kind="occlusion", anchor="BS1", uncertainty=200, round_id="R1"):
++        return {"anchor_id": anchor, "event_type": kind, "start_s": start, "end_s": end,
++                "independent_truth": 1, "time_uncert_ms": uncertainty, "round_id": round_id}
++
++    def contexts(self, bounds):
++        """轮界必须显式供给；None 只提供该轮映射，绝不从事件推导界限。"""
++        contexts = []
++        origin = self.event_context["timestamp_origin_pc_us"]
++        for round_id, limits in bounds.items():
++            context = dict(self.event_context, round_id=round_id)
++            if limits is not None:
++                context.update(round_start_ts_pc_us=origin + int(limits[0] * 1_000_000),
++                               round_end_ts_pc_us=origin + int(limits[1] * 1_000_000))
++            contexts.append(context)
++        self.event_context_path.write_text(json.dumps(contexts), encoding="utf-8")
++
++    def test_closed_windows_overlap_count_once_and_only_target_anchor(self):
++        times = [0, .79, .8, .9, 1, 1.1, 1.2, 1.21, 1.4, 1.59, 1.6, 1.8, 2, 2.2, 2.21, 3]
++        attempts = self.attempts(times)
++        events = self.events([self.event(), self.event(1.1, 1.4)])
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts),
++                      truth_path=self.truth(attempts), events_path=events)
++        summary, first, second = self.output("event_metrics.csv")
++        self.assertEqual(summary["evaluation_variant"], "boundary_excluded")
++        self.assertEqual(int(summary["boundary_excluded_sample_count"]), 12)
++        self.assertEqual(int(summary["normal_exposure_count"]), 20)  # BS2 的 16 帧全部保留。
++        self.assertEqual(int(summary["anomalous_exposure_count"]), 0)
++        self.assertEqual(int(summary["diagnostic_missing_rows"]), 0)
++        self.assertEqual(float(first["aligned_time_uncert_ms"]), 200)
++        self.assertEqual(float(first["boundary_half_width_s"]), .2)
++        self.assertEqual([float(first[k]) for k in ("start_exclusion_start_s", "start_exclusion_end_s",
++                                                  "end_exclusion_start_s", "end_exclusion_end_s")], [.8, 1.2, 1.8, 2.2])
++        self.assertEqual(float(second["end_exclusion_start_s"]), 1.2)
++        comparison = self.output("event_sensitivity.csv")
++        self.assertEqual(len(comparison), 6)
++        self.assertEqual(int(comparison[0]["normal_exposure_count"]), 24)
++        self.assertEqual(int(comparison[0]["anomalous_exposure_count"]), 8)
++        self.assertEqual(comparison[3:], [summary, first, second])
++        self.assertEqual(len(self.output("scored_frames.csv")), len(times))
++        self.assertTrue(all(r["gt_scored"] == "True" for r in self.output("scored_frames.csv")))
++        metadata = json.loads((self.root / "out" / "metadata.json").read_text())["evaluation"]
++        self.assertEqual(metadata["event_evaluation_variant"], "boundary_excluded")
++        self.assertTrue(metadata["event_sensitivity_available"])
++        self.assertIn("event_sensitivity.csv", metadata["schemas"])
++
++    def test_latency_uses_nominal_origins_and_any_anchor_window_breaks_gt_run(self):
++        attempts = self.attempts([0, .8, 1, 1.2, 1.3, 1.8, 2, 2.2, 2.3, 2.4, 2.5, 3, 4])
++        diag = self.diagnostics(attempts)
++        for row in diag:
++            if row["anchor_id"] == "BS1" and row["timestamp_s"] in (1, 1.2, 1.3):
++                row.update(state="ISOLATED", submitted=False)
++        events = self.events([self.event(), self.event(2.4, "", "stop_tx", "BS2", 50)])
++        self.evaluate(attempts, self.rows(attempts), diag, truth_path=self.truth(attempts), events_path=events)
++        nominal = self.output("event_sensitivity.csv")[1]
++        excluded = self.output("event_metrics.csv")[1]
++        self.assertEqual(float(nominal["isolation_delay_s"]), 0)
++        self.assertEqual(float(nominal["readmission_delay_s"]), 0)
++        self.assertAlmostEqual(float(nominal["error_recovery_time_s"]), .3)
++        self.assertAlmostEqual(float(excluded["isolation_delay_s"]), .3)
++        self.assertAlmostEqual(float(excluded["readmission_delay_s"]), .3)
++        self.assertEqual(float(excluded["error_recovery_run_start_s"]), 2.5)
++        self.assertEqual(float(excluded["error_recovery_confirmation_s"]), 4)
++        self.assertEqual(float(excluded["error_recovery_time_s"]), 2)
++
++    def test_open_end_has_only_start_window_and_no_synthetic_recovery(self):
++        attempts = self.attempts([.79, .8, 1, 1.2, 1.21, 2, 10])
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts),
++                      events_path=self.events([self.event(end="")]))
++        summary, entry = self.output("event_metrics.csv")
++        self.assertEqual(int(summary["boundary_excluded_sample_count"]), 3)
++        self.assertEqual(int(summary["anomalous_exposure_count"]), 3)
++        self.assertEqual(int(summary["normal_exposure_count"]), 8)
++        self.assertTrue(math.isnan(float(entry["end_exclusion_start_s"])))
++        self.assertTrue(math.isnan(float(entry["end_exclusion_end_s"])))
++        self.assertEqual(entry["readmission_censored"], "True")
++        self.assertEqual(float(entry["readmission_observed_followup_s"]), 0)
++        self.assertTrue(math.isnan(float(entry["readmission_delay_s"])))
++
++    def test_zero_uncertainty_keeps_exact_endpoints_and_original_numbers(self):
++        attempts = self.attempts([0, 1, 2, 3, 4])
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts), truth_path=self.truth(attempts),
++                      events_path=self.events([self.event(1, 2, uncertainty=0)]))
++        comparison = self.output("event_sensitivity.csv")
++        for nominal, excluded in zip(comparison[:2], comparison[2:]):
++            self.assertEqual({k: v for k, v in nominal.items() if k != "evaluation_variant"},
++                             {k: v for k, v in excluded.items() if k != "evaluation_variant"})
++        summary, entry = self.output("event_metrics.csv")
++        self.assertEqual(int(summary["boundary_excluded_sample_count"]), 0)
++        self.assertEqual(float(entry["boundary_half_width_s"]), 0)
++        self.assertEqual(float(entry["readmission_delay_s"]), 0)
++        self.assertEqual(float(entry["error_recovery_time_s"]), 2)
++        self.assertEqual(int(summary["anomalous_exposure_count"]), 1)
++
++    def test_missing_stale_never_certify_isolation_or_readmission(self):
++        attempts = self.attempts(range(7))
++        diag = self.diagnostics(attempts)
++        for row in diag:
++            if row["anchor_id"] != "BS1":
++                continue
++            t = row["timestamp_s"]
++            if t in (1, 2, 3):
++                row.update(state="ISOLATED", submitted=False)
++            if t in (1, 4):
++                row.update(available=False, fresh=False)
++            if t in (2, 5):
++                row.update(availability="STALE", fresh=False)
++        self.evaluate(attempts, self.rows(attempts), diag,
++                      events_path=self.events([self.event(1, 4, uncertainty=0)]))
++        summary, entry = self.output("event_metrics.csv")
++        self.assertEqual(float(entry["isolation_delay_s"]), 2)
++        self.assertEqual(float(entry["readmission_delay_s"]), 2)
++        self.assertEqual(int(summary["missing_sample_count"]), 2)
++        self.assertEqual(int(summary["stale_sample_count"]), 2)
++        self.assertEqual(int(summary["anomalous_exposure_count"]), 1)
++
++    def test_explicit_round_bounds_recompute_rates_and_prevent_cross_round_hits(self):
++        self.contexts({"R1": (0, 4), "R2": (4, 8)})
++        attempts = self.attempts(range(9))
++        diag = self.diagnostics(attempts)
++        for row in diag:
++            if row["anchor_id"] == "BS1" and row["timestamp_s"] == 3:
++                row.update(state="DEGRADED", submitted=False)
++            if row["anchor_id"] == "BS1" and row["timestamp_s"] == 5:
++                row.update(available=False, fresh=False, state="ISOLATED", submitted=False)
++        events = self.events([self.event(1, 3, uncertainty=0),
++                              self.event(5, 6, "power_off", uncertainty=0, round_id="R2")])
++        self.evaluate(attempts, self.rows(attempts), diag, truth_path=self.truth(attempts), events_path=events)
++        summary, first, second = self.output("event_metrics.csv")
++        self.assertEqual(first["readmission_censored"], "True")  # t4 属于下一轮，不能用。
++        self.assertEqual(first["error_recovery_censored"], "True")
++        self.assertEqual(second["error_recovery_censored"], "True")  # t8 是右开边界。
++        self.assertEqual(second["isolation_censored"], "True")  # 缺测不是检测。
++        self.assertEqual(int(summary["availability_fault_missing_sample_count"]), 1)
++        rounds = self.output("event_round_metrics.csv")
++        self.assertEqual(len(rounds), 4)
++        r1, r2 = [r for r in rounds if r["record_type"] == "round_summary"]
++        self.assertEqual([r["round_id"] for r in (r1, r2)], ["R1", "R2"])
++        self.assertEqual([int(r["normal_exposure_count"]) for r in (r1, r2)], [6, 7])
++        self.assertEqual([int(r["anomalous_exposure_count"]) for r in (r1, r2)], [2, 0])
++        self.assertAlmostEqual(float(r1["normal_false_rejection_rate"]), 1 / 6)
++        self.assertEqual(float(r2["normal_false_rejection_rate"]), 0)
++        self.assertEqual(r1["round_scope_source"], "explicit_context")
++        self.assertEqual([float(r1[k]) for k in ("round_start_s", "round_end_s")], [0, 4])
++        power = next(r for r in rounds if r["event_type"] == "power_off")
++        self.assertEqual(int(power["availability_fault_missing_sample_count"]), 1)
++        self.assertEqual(int(power["dropout_missing_sample_count"]), 1)
++        self.assertEqual(int(power["anomalous_exposure_count"]), 0)
++        self.assertTrue(math.isnan(float(power["anomalous_admission_rate"])))
++
++    def test_multiround_without_bounds_does_not_invent_normal_denominators(self):
++        self.contexts({"R1": None, "R2": None})
++        attempts = self.attempts(range(8))
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts),
++                      truth_path=self.truth(attempts), events_path=self.events([
++                          self.event(1, 2, uncertainty=0),
++                          self.event(4, 5, "comm_drop", uncertainty=0, round_id="R2")]))
++        for row in self.output("event_round_metrics.csv"):
++            self.assertEqual(row["reason"], "round_bounds_unavailable")
++            self.assertEqual(row["round_scope_source"], "round_bounds_unavailable")
++            self.assertEqual(int(row["event_count"]), 1)
++            for key in evaluate.EXPOSURE_FIELDS + ("boundary_excluded_sample_count", "diagnostic_missing_rows"):
++                self.assertTrue(math.isnan(float(row[key])), key)
++        self.assertEqual(int(self.output("event_metrics.csv")[0]["normal_exposure_count"]), 14)
++
++    def test_declared_event_free_round_without_bounds_prevents_single_round_fallback(self):
++        self.contexts({"R1": None, "R2": None})
++        attempts = self.attempts(range(8))
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts),
++                      events_path=self.events([self.event(1, 2, uncertainty=0)]))
++        rounds = [r for r in self.output("event_round_metrics.csv") if r["record_type"] == "round_summary"]
++        self.assertEqual([r["round_id"] for r in rounds], ["R1", "R2"])
++        self.assertEqual([int(r["event_count"]) for r in rounds], [1, 0])
++        for row in rounds:
++            self.assertEqual(row["round_scope_source"], "round_bounds_unavailable")
++            self.assertTrue(math.isnan(float(row["normal_exposure_count"])))
++
++    def test_declared_event_free_round_with_bounds_has_its_own_normal_exposure(self):
++        self.contexts({"R1": (0, 4), "R2": (4, 8)})
++        attempts = self.attempts(range(8))
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts),
++                      events_path=self.events([self.event(1, 2, uncertainty=0)]))
++        rounds = [r for r in self.output("event_round_metrics.csv") if r["record_type"] == "round_summary"]
++        self.assertEqual([r["round_id"] for r in rounds], ["R1", "R2"])
++        self.assertEqual([int(r["event_count"]) for r in rounds], [1, 0])
++        self.assertEqual([int(r["normal_exposure_count"]) for r in rounds], [7, 8])
++        self.assertTrue(all(r["round_scope_source"] == "explicit_context" for r in rounds))
++
++    def test_single_round_without_bounds_explicitly_uses_whole_session(self):
++        attempts = self.attempts(range(4))
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts),
++                      events_path=self.events([self.event(1, 2, uncertainty=0)]))
++        rounds = self.output("event_round_metrics.csv")
++        self.assertTrue(all(r["round_scope_source"] == "whole_observed_session" for r in rounds))
++        self.assertEqual(int(rounds[0]["normal_exposure_count"]), 7)
++        metadata = json.loads((self.root / "out" / "metadata.json").read_text())["evaluation"]
++        self.assertEqual(metadata["event_round_scopes"][0]["round_scope_source"], "whole_observed_session")
++
++    def test_type_summaries_keep_full_inventory_normal_complement(self):
++        attempts = self.attempts(range(5))
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts), events_path=self.events([
++            self.event(1, 3, "bias", uncertainty=0), self.event(1, 3, "stop_tx", "BS2", 0)]))
++        rows = self.output("event_round_metrics.csv")
++        self.assertEqual([int(r["normal_exposure_count"]) for r in rows], [6, 6, 6])
++        bias = next(r for r in rows if r["event_type"] == "bias")
++        stop = next(r for r in rows if r["event_type"] == "stop_tx")
++        self.assertEqual(int(bias["anomalous_exposure_count"]), 2)
++        self.assertEqual(int(stop["anomalous_exposure_count"]), 0)
++        self.assertTrue(math.isnan(float(stop["anomalous_admission_rate"])))
++
++    def test_all_new_types_draw_and_availability_faults_remain_distinct(self):
++        kinds = ["occlusion", "stop_tx", "power_off", "comm_drop", "node_reboot"]
++        attempts = self.attempts(range(7))
++        diag = self.diagnostics(attempts)
++        for row in diag:
++            if row["anchor_id"] == "BS1" and 2 <= row["timestamp_s"] <= 5:
++                row.update(available=False, fresh=False, submitted=False, state="ISOLATED")
++        self.evaluate(attempts, self.rows(attempts), diag, draw=True,
++                      events_path=self.events([self.event(i, i + .5, kind, uncertainty=0)
++                                               for i, kind in enumerate(kinds, 1)]))
++        self.assertTrue((self.root / "out" / "timeline.png").read_bytes().startswith(b"\x89PNG"))
++        summary = self.output("event_metrics.csv")[0]
++        self.assertEqual(int(summary["anomalous_exposure_count"]), 1)
++        self.assertEqual(int(summary["availability_fault_missing_sample_count"]), 4)
++        self.assertEqual(int(summary["dropout_missing_sample_count"]), 4)
++        typed = [r for r in self.output("event_round_metrics.csv") if r["record_type"] == "round_type_summary"]
++        self.assertEqual({r["event_type"] for r in typed}, set(kinds))
++        for row in typed:
++            self.assertEqual(int(row["availability_fault_missing_sample_count"]), int(row["event_type"] != "occlusion"))
++        report = (self.root / "out" / "report.md").read_text()
++        for kind in kinds:
++            self.assertIn(kind.upper(), report)
++        self.assertIn("boundary_excluded", report)
++
++    def test_legacy_unknown_uncertainty_retains_nominal_not_fake_zero_sensitivity(self):
++        attempts = self.attempts(range(5))
++        # 构造 parser 的 legacy 返回契约，文件只作来源散列，不依赖 legacy 列名细节。
++        parsed = [{"event_id": "legacy-1", "anchor_id": "BS1", "event_type": "bias", "start_s": 1,
++                   "end_s": 2, "aligned_time_uncert_ms": None, "round_start_s": None, "round_end_s": None}]
++        events = self.events([self.event(1, 2, uncertainty=0)])
++        with patch.object(evaluate, "load_evaluation_events", return_value=(parsed, "legacy")):
++            self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts),
++                          truth_path=self.truth(attempts), events_path=events)
++        summary, entry = self.output("event_metrics.csv")
++        self.assertEqual(summary["evaluation_variant"], "nominal")
++        self.assertEqual(summary["sensitivity_status"], "unavailable")
++        self.assertIn("time_uncertainty_unavailable", summary["reason"])
++        self.assertEqual(float(entry["readmission_delay_s"]), 0)
++        self.assertEqual(entry["aligned_time_uncert_ms"], "")
++        self.assertTrue(math.isnan(float(entry["boundary_half_width_s"])))
++        excluded = self.output("event_sensitivity.csv")[2:]
++        self.assertTrue(all(r["evaluation_variant"] == "boundary_excluded" and r["status"] == "NA" for r in excluded))
++        self.assertTrue(math.isnan(float(excluded[0]["normal_exposure_count"])))
++        self.assertTrue(math.isnan(float(excluded[0]["boundary_excluded_sample_count"])))
++        self.assertTrue(math.isnan(float(excluded[1]["readmission_delay_s"])))
++        metadata = json.loads((self.root / "out" / "metadata.json").read_text())["evaluation"]
++        self.assertFalse(metadata["event_sensitivity_available"])
++        self.assertEqual(metadata["event_evaluation_variant"], "nominal")
++
++    def test_legacy_csv_unknown_uncertainty_end_to_end(self):
++        attempts = self.attempts(range(5))
++        events = self.csv_file("legacy.csv", ["anchor_id", "event_type", "start_s", "end_s", "independent_truth"],
++                               [{"anchor_id": "BS1", "event_type": "bias", "start_s": 1, "end_s": 2, "independent_truth": 1}])
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts), events_path=events,
++                      event_context_path=None, truth_path=self.truth(attempts))
++        summary, entry = self.output("event_metrics.csv")
++        self.assertEqual(summary["evaluation_variant"], "nominal")
++        self.assertEqual(summary["sensitivity_status"], "unavailable")
++        self.assertEqual(entry["aligned_time_uncert_ms"], "")
++        self.assertTrue(math.isnan(float(entry["boundary_half_width_s"])))
++        self.assertEqual(int(summary["normal_exposure_count"]), 9)
++        self.assertEqual(float(entry["error_recovery_time_s"]), 2)
++        self.assertTrue(math.isnan(float(self.output("event_sensitivity.csv")[2]["normal_exposure_count"])))
++
++    def test_missing_diagnostics_are_not_confused_with_boundary_exclusions(self):
++        attempts = self.attempts([0, 1, 2, 3])
++        diag = self.diagnostics(attempts)[1:]  # 真正缺失一条 BS1/t0 诊断。
++        diag[-2].update(available=False, fresh=False)  # BS1/t3 缺测仍在非边界区域计数。
++        self.evaluate(attempts, self.rows(attempts), diag, events_path=self.events([self.event()]))
++        summary = self.output("event_metrics.csv")[0]
++        self.assertEqual(int(summary["boundary_excluded_sample_count"]), 2)
++        self.assertEqual(int(summary["diagnostic_missing_rows"]), 1)
++        self.assertEqual(int(summary["missing_sample_count"]), 1)
++        self.assertEqual(int(summary["normal_exposure_count"]), 4)
++
++    def test_alignment_uncertainty_is_added_not_overridden(self):
++        self.event_context["alignment_uncert_ms"] = 50
++        self.event_context_path.write_text(json.dumps(self.event_context), encoding="utf-8")
++        attempts = self.attempts([.74, .75, 1, 1.25, 1.26, 1.75, 2.25, 2.26])
++        self.evaluate(attempts, self.rows(attempts), self.diagnostics(attempts), events_path=self.events([self.event()]))
++        summary, entry = self.output("event_metrics.csv")
++        self.assertEqual(float(entry["time_uncert_ms"]), 200)
++        self.assertEqual(float(entry["aligned_time_uncert_ms"]), 250)
++        self.assertEqual(float(entry["boundary_half_width_s"]), .25)
++        self.assertEqual(int(summary["boundary_excluded_sample_count"]), 5)
++
++    def test_constructed_parsed_events_use_all_rounds_for_boundary_and_anomaly_inventory(self):
++        # 正常补集与边界排除始终用完整清单，即使当前只汇总另一轮/另一类型。
++        attempts = self.attempts([0, 1, 2, 3])
++        diag = self.diagnostics(attempts)
++        parsed = [dict(event_id="1", session_id="test", round_id="R1", anchor_id="BS1", event_type="occlusion",
++                       start_s=1, end_s=2, aligned_time_uncert_ms=0, round_start_s=0, round_end_s=4),
++                  dict(event_id="2", session_id="test", round_id="R2", anchor_id="BS2", event_type="stop_tx",
++                       start_s=2, end_s=None, aligned_time_uncert_ms=200, round_start_s=4, round_end_s=8)]
++        scored = {("H2", a.attempt_id): {"gt_scored": True, "error_m": .1} for a in attempts}
++        global_rows = evaluate._event_metrics(["H2"], attempts, scored, diag, ["BS1", "BS2"], parsed, "", self.config)
++        rounds = evaluate._round_metrics(["H2"], attempts, scored, diag, ["BS1", "BS2"], parsed,
++                                         self.config, "boundary_excluded", global_rows)
++        r1 = next(r for r in rounds if r["round_id"] == "R1" and r["event_type"] == "ALL")
++        self.assertEqual(r1["boundary_excluded_sample_count"], 1)
++        self.assertEqual(r1["normal_exposure_count"], 5)
++        self.assertEqual(r1["anomalous_exposure_count"], 1)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+--- /dev/null
++++ b/04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events_config.template.json
+@@ -0,0 +1,10 @@
++{
++  "anchor_addresses": {
++    "BS1": null,
++    "BS2": null,
++    "BS3": null,
++    "BS4": null
++  },
++  "time_uncert_ms": null,
++  "notes": "请用核验过的实物站址与人工确认误差填写；null禁止用于正式采集"
++}
+--- /dev/null
++++ b/04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.types.synthetic.csv
+@@ -0,0 +1,6 @@
++event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes
++1,synthetic_events_types,R1,OCCLUSION,1,0x02,1700000001000000,1700000002000000,SYNTHETIC,200.0,合成格式测试_非实测
++2,synthetic_events_types,R1,STOP_TX,2,0x03,1700000003000000,1700000004000000,SYNTHETIC,100.0,合成格式测试_非实测
++3,synthetic_events_types,R1,POWER_OFF,3,0x04,1700000005000000,1700000006000000,SYNTHETIC,200.0,合成格式测试_非实测
++4,synthetic_events_types,R2,COMM_DROP,4,0x05,1700000011000000,1700000012000000,SYNTHETIC,50.0,合成格式测试_非实测
++5,synthetic_events_types,R2,NODE_REBOOT,1,0x02,1700000013000000,,SYNTHETIC,200.0,合成开放事件_不推断物理结束
+--- /dev/null
++++ b/04_data_and_schemas/01_schemas_and_protocols/05_events_v1/event_context.rounds.synthetic.json
+@@ -0,0 +1,26 @@
++[
++  {
++    "session_id": "synthetic_events_types",
++    "round_id": "R1",
++    "timestamp_origin_pc_us": 1700000000000000,
++    "timestamp_origin_us": 0,
++    "boot_id": 1,
++    "anchor_addresses": {"BS1": "0x02", "BS2": "0x03", "BS3": "0x04", "BS4": "0x05"},
++    "alignment_source": "SYNTHETIC_EXACT_TIMEBASE_NOT_HARDWARE_CALIBRATION",
++    "alignment_uncert_ms": 0,
++    "round_start_ts_pc_us": 1700000000000000,
++    "round_end_ts_pc_us": 1700000010000000
++  },
++  {
++    "session_id": "synthetic_events_types",
++    "round_id": "R2",
++    "timestamp_origin_pc_us": 1700000000000000,
++    "timestamp_origin_us": 0,
++    "boot_id": 1,
++    "anchor_addresses": {"BS1": "0x02", "BS2": "0x03", "BS3": "0x04", "BS4": "0x05"},
++    "alignment_source": "SYNTHETIC_EXACT_TIMEBASE_NOT_HARDWARE_CALIBRATION",
++    "alignment_uncert_ms": 0,
++    "round_start_ts_pc_us": 1700000010000000,
++    "round_end_ts_pc_us": 1700000020000000
++  }
++]

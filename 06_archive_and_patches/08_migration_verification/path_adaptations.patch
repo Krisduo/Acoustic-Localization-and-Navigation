@@ -1,0 +1,386 @@
+--- original/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/diagnose_failure.py
++++ organized/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/diagnose_failure.py
+@@ -13,8 +13,9 @@
+ 
+ import yaml
+ 
++from .workspace_paths import BASELINE, DIAGNOSTICS, FORMAL_RESULTS, HISTORICAL_INPUT, WORKSPACE_ROOT
++
+ ROOT = Path(__file__).resolve().parent
+-BASELINE = ROOT / "baseline_snapshot"
+ METHODS = ("B0", "B1a", "B1b", "H1", "H2")
+ REASONS = ("cold_lt3", "tracked_eligible_lt2", "candidate_lambda_below_crit", "solver_or_final_geometry")
+ # 仅为描述长预测区间的报告口径，不是定位器/看门狗参数，不写回配置。
+@@ -422,7 +423,7 @@
+     if before[str(ROOT / "config.yaml")] != metadata["config_hash"]:
+         raise ValueError("Frozen configuration differs from replay")
+     for filename, expected in metadata["input_sha256"].items():
+-        if before[str(ROOT.parent / filename)] != expected:
++        if before[str(HISTORICAL_INPUT / filename)] != expected:
+             raise ValueError(f"Historical source hash mismatch: {filename}")
+     for row in [*metrics, *events, *diagnostics.values(), *(r for method in METHODS for r in frames[method])]:
+         if row["config_hash"] != metadata["config_hash"] or row["input_hash"] != metadata["input_hash"]:
+@@ -461,8 +462,8 @@
+ 
+ def build_diagnosis():
+     """读原始证据构造全部报告对象；无求解器调用，无写入，无 GT/phase 筛选。"""
+-    evidence = ROOT / "results" / "historical_verified"
+-    source_paths = [ROOT.parent / name for name in ("frames_complete.csv", "frames_incomplete.csv")]
++    evidence = FORMAL_RESULTS / "historical_verified"
++    source_paths = [HISTORICAL_INPUT / name for name in ("frames_complete.csv", "frames_incomplete.csv")]
+     paths = [ROOT / "config.yaml", BASELINE / "engine.py", BASELINE / "adapters.py", evidence / "metadata.json",
+              *(evidence / name for name in ("metrics.csv", "replay_frames.csv", "health_diagnostics.csv", "event_metrics.csv")), *source_paths]
+     before = hashes(paths)
+@@ -533,9 +534,9 @@
+         source_timestamp_origin=origin, config_sha256=metadata["config_hash"], input_hash=metadata["input_hash"],
+         engine_review=dict(entire_source_read=True, lines=len(engine_text.splitlines()),
+                            original_source_hash_matched=True,
+-                           references=["baseline_snapshot/engine.py:129-168 availability and freshness", "baseline_snapshot/engine.py:79-87 CUSUM and n_bad",
+-                                       "baseline_snapshot/engine.py:96-106 recovery reference", "baseline_snapshot/engine.py:189-237 recovery before isolation requests",
+-                                       "baseline_snapshot/engine.py:239-268 final cardinality/geometry/solver gates"]),
++                           references=[f"{BASELINE.relative_to(WORKSPACE_ROOT).as_posix()}/engine.py:129-168 availability and freshness", f"{BASELINE.relative_to(WORKSPACE_ROOT).as_posix()}/engine.py:79-87 CUSUM and n_bad",
++                                       f"{BASELINE.relative_to(WORKSPACE_ROOT).as_posix()}/engine.py:96-106 recovery reference", f"{BASELINE.relative_to(WORKSPACE_ROOT).as_posix()}/engine.py:189-237 recovery before isolation requests",
++                                       f"{BASELINE.relative_to(WORKSPACE_ROOT).as_posix()}/engine.py:239-268 final cardinality/geometry/solver gates"]),
+         methods=methods, h2_cohorts=cohorts, final_reasons=failures, overlapping_exposures=exposures,
+         state_availability_counts=state_counts, raw_availability_comparison=cross,
+         conditional_comparison=dict(h2_nonvalid_b0_valid=conditional_count,
+@@ -615,7 +616,7 @@
+ def check_output(path):
+     """限制输出在 diagnostics 的子目录；先检查父目录，拒绝非空/符号链接。"""
+     path = Path(path).absolute()
+-    allowed = ROOT / "diagnostics"
++    allowed = DIAGNOSTICS
+     if path.is_symlink() or allowed.is_symlink() or not path.resolve().is_relative_to(allowed.resolve()) or path.resolve() == allowed.resolve():
+         raise ValueError("Output must be a real child directory of this project's diagnostics")
+     if path.exists() and (not path.is_dir() or any(path.iterdir())):
+@@ -654,7 +655,7 @@
+ def main(argv=None):
+     """命令行只提供诊断输出位置，不提供调参/重跑或 GT/phase 筛选入口。"""
+     parser = argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("--output", type=Path, default=ROOT / "diagnostics" / "deadlock_review",
++    parser.add_argument("--output", type=Path, default=DIAGNOSTICS / "deadlock_review",
+                         help="必须位于 diagnostics 下的新空目录；父目录须预先存在")
+     args = parser.parse_args(argv)
+     output = check_output(args.output)
+--- original/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py
++++ organized/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py
+@@ -10,6 +10,7 @@
+ from .engine import RangeEngine
+ from .model import Attempt, METHODS, input_digest, load_config
+ from .watchdog import policy, policy_digest
++from .workspace_paths import BASELINE, FORMAL_RESULTS, HISTORICAL_INPUT, preserved_original
+ 
+ 
+ def run_replay(attempts: list[Attempt], config: dict, config_hash: str):
+@@ -71,12 +72,12 @@
+     summaries = evaluate_and_write(output, attempts, rows, diagnostics, config, metadata,
+                                    historical_directory=historical_directory, truth_path=truth_path, events_path=events_path)
+     verification = []
+-    for protection in (here / 'protected_manifest.json', here / 'baseline_snapshot' / 'preserved_sha256.json'):
+-        if protection.exists():
+-            manifest = json.loads(protection.read_text())
+-            changed = [name for name, expected in manifest.items()
+-                       if not Path(name).is_file() or hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected]
+-            verification.append(dict(manifest=str(protection), checked=len(manifest), changed=changed))
++    for protection in (here / 'protected_manifest.json', BASELINE / 'preserved_sha256.json'):
++        manifest = json.loads(protection.read_text())
++        changed = [name for name, expected in manifest.items()
++                   if not preserved_original(name).is_file()
++                   or hashlib.sha256(preserved_original(name).read_bytes()).hexdigest() != expected]
++        verification.append(dict(manifest=str(protection), checked=len(manifest), changed=changed))
+     (output / 'protected_verification.json').write_text(json.dumps(verification, indent=2) + '\n')
+     if any(check['changed'] for check in verification):
+         raise RuntimeError('Protected files changed; see protected_verification.json')
+@@ -92,10 +93,10 @@
+ def main():
+     here = Path(__file__).resolve().parent
+     parser = argparse.ArgumentParser()
+-    parser.add_argument('--source', type=Path, default=here.parent)
++    parser.add_argument('--source', type=Path, default=HISTORICAL_INPUT)
+     parser.add_argument('--format', choices=('historical', 'stage-a'), default='historical')
+     parser.add_argument('--config', type=Path, default=here / 'config.yaml')
+-    parser.add_argument('--output', type=Path, default=here / 'results' / 'historical_watchdog_check')
++    parser.add_argument('--output', type=Path, default=FORMAL_RESULTS / 'historical_watchdog_check')
+     parser.add_argument('--truth', type=Path)
+     parser.add_argument('--events', type=Path)
+     args = parser.parse_args()
+--- original/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py
++++ organized/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py
+@@ -15,10 +15,10 @@
+ from .adapters import batch_stage_a_causally, load_stage_a
+ from .model import load_config
+ from .replay import run_and_write
++from .workspace_paths import CAPTURE_TOOL, FORMAL_RESULTS
+ 
+ 
+ HERE = Path(__file__).resolve().parent
+-CAPTURE_TOOL = HERE.parents[1] / "system_mobile_positioning" / "tools" / "exp_capture.py"
+ DECODED_ARTIFACTS = ("raw.bin", "meas.csv", "solve.csv", "usedrefs.csv", "pos.csv", "statistics.json")
+ 
+ 
+@@ -35,7 +35,7 @@
+     """默认 UTC 微秒加随机后缀防撞；即使显式指定也禁止污染原始采集目录。"""
+     if output is None:
+         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+-        output = HERE / "results" / f"stage_a_{stamp}_{uuid.uuid4().hex[:8]}"
++        output = FORMAL_RESULTS / f"stage_a_{stamp}_{uuid.uuid4().hex[:8]}"
+     output = output.resolve()
+     if output == log_dir or log_dir in output.parents:
+         raise ValueError("Output must be outside --log_dir; 原始采集目录只读")
+@@ -131,7 +131,7 @@
+     parser.add_argument("--log_dir", type=Path, required=True, help="只读采集目录；优先重解码 raw.bin")
+     parser.add_argument("--events", type=Path, help="评价专用独立事件 CSV，秒数相对 timestamp_origin_us")
+     parser.add_argument("--gt", type=Path, help="评价专用精确 attempt_id 对齐的 JSON 或 CSV")
+-    parser.add_argument("--output", type=Path, help="新结果目录；默认 v1_hierarchical/results 下唯一 UTC 目录")
++    parser.add_argument("--output", type=Path, help="新结果目录；默认新工作区 05_results_and_figures/02_gen4_mst_ablation_outputs/01_formal_results 下唯一 UTC 目录")
+     parser.add_argument("--config", type=Path, default=HERE / "config.yaml", help="只读配置路径")
+     args = parser.parse_args(argv)
+     try:
+--- original/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py
++++ organized/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py
+@@ -12,11 +12,12 @@
+ from v1_hierarchical.model import input_digest, load_config
+ from v1_hierarchical.replay import run_replay, write_csv
+ from v1_hierarchical.tests.test_hierarchical import sample
++from v1_hierarchical.workspace_paths import FORMAL_RESULTS
+ 
+ 
+ def main():
+     parser = argparse.ArgumentParser()
+-    parser.add_argument('--output', type=Path, default=ROOT / 'results' / 'synthetic_verified')
++    parser.add_argument('--output', type=Path, default=FORMAL_RESULTS / 'synthetic_verified')
+     args = parser.parse_args()
+     if args.output.exists():
+         raise FileExistsError('Choose a new synthetic output directory')
+--- original/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_diagnose_failure.py
++++ organized/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_diagnose_failure.py
+@@ -215,9 +215,9 @@
+ def test_output_rejects_formal_results():
+     """输出路径不能指向正式 results 或诊断根目录。"""
+     with pytest.raises(ValueError):
+-        diagnosis.check_output(ROOT / "results" / "historical_verified")
++        diagnosis.check_output(diagnosis.FORMAL_RESULTS / "historical_verified")
+     with pytest.raises(ValueError):
+-        diagnosis.check_output(ROOT / "diagnostics")
++        diagnosis.check_output(diagnosis.DIAGNOSTICS)
+ 
+ 
+ def test_nonempty_output_refused_without_writes(monkeypatch):
+@@ -227,7 +227,7 @@
+     monkeypatch.setattr(Path, "is_symlink", lambda _: False)
+     monkeypatch.setattr(Path, "iterdir", lambda path: iter([path / "already.csv"]))
+     with pytest.raises(FileExistsError):
+-        diagnosis.check_output(ROOT / "diagnostics" / "deadlock_review")
++        diagnosis.check_output(diagnosis.DIAGNOSTICS / "deadlock_review")
+ 
+ 
+ def test_no_algorithm_import_or_parameter_export():
+--- original/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py
++++ organized/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py
+@@ -19,6 +19,7 @@
+ from v1_hierarchical.evaluate import ROW_FIELDS, _truth, _write_timeline
+ from v1_hierarchical.model import Attempt, METHODS, Measurement, input_digest, load_config
+ from v1_hierarchical.run_session import CAPTURE_TOOL, HERE, _output_path
++from v1_hierarchical.workspace_paths import FORMAL_RESULTS
+ 
+ 
+ MEAS_COLUMNS = ["record_seq", "boot_id", "identity_valid", "record_boot_id", "meas_id", "bs_idx",
+@@ -383,7 +384,7 @@
+ 
+ def test_default_output_unique_utc_and_outside_capture(tmp_path):
+     a, b = _output_path(tmp_path, None), _output_path(tmp_path, None)
+-    assert a != b and a.parent == HERE / "results"
++    assert a != b and a.parent == FORMAL_RESULTS
+     assert a.name.startswith("stage_a_") and "Z_" in a.name
+     assert not a.exists() and not b.exists()
+     with pytest.raises(ValueError, match="outside --log_dir"):
+--- original/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_watchdog.py
++++ organized/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_watchdog.py
+@@ -11,6 +11,7 @@
+ from v1_hierarchical.model import Attempt, Measurement, load_config
+ from v1_hierarchical.tests.test_hierarchical import sample
+ from v1_hierarchical.watchdog import DeadlockWatchdog, PREDICTED_ATTEMPTS, geometric_reference, policy_digest
++from v1_hierarchical.workspace_paths import FORMAL_RESULTS, HISTORICAL_INPUT
+ 
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+@@ -239,10 +240,10 @@
+     raw = (ROOT / 'config.yaml').read_bytes()
+     assert hashlib.sha256(raw).hexdigest() == '017f229e03793beec4693190a08e6d90c47dbd5ac213175ddacb88acdba606fe'
+     digest = policy_digest(cfg)
+-    attempts, _ = load_historical(ROOT.parent, cfg)
+-    with (ROOT / 'results/historical_verified/replay_frames.csv').open() as stream:
++    attempts, _ = load_historical(HISTORICAL_INPUT, cfg)
++    with (FORMAL_RESULTS / 'historical_verified/replay_frames.csv').open() as stream:
+         old = {(r['method'], r['attempt_id']): r for r in csv.DictReader(stream)}
+-    with (ROOT / 'results/historical_verified/health_diagnostics.csv').open() as stream:
++    with (FORMAL_RESULTS / 'historical_verified/health_diagnostics.csv').open() as stream:
+         old_diagnostics = {(r['method'], r['attempt_id'], r['anchor_id']): r for r in csv.DictReader(stream)}
+     def compare(actual, expected):
+         for key, text in expected.items():
+--- original/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/generate_sha256.py
++++ organized/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/generate_sha256.py
+@@ -1,21 +1,44 @@
+ #!/usr/bin/env python3
+-"""NEW: hash all deliverable files, excluding reproducible build/cache output."""
++"""生成基于新根的 SiteB 组件清单，保留历史清单不动。"""
+ import csv
+ import hashlib
++import os
+ from pathlib import Path
++import tempfile
+ 
+-root = Path(__file__).resolve().parents[1]
+-output = root / "完整SHA256清单.csv"
+-sidecar = root / "完整SHA256清单.csv.sha256"
++root = Path(__file__).resolve().parents[4]
++selected_roots = (
++    root / "01_lower_firmware_ps_pl/06_siteb_usw3_candidate",
++    root / "02_upper_host_pc/02_siteb_usw3_candidate",
++    root / "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition",
++    root / "04_data_and_schemas/05_synthetic_fixtures/02_siteb_usw3",
++    root / "04_data_and_schemas/02_calibration_and_maps/03_siteb_templates",
++    root / "06_archive_and_patches/03_reports_and_reviews/04_siteb_usw3",
++)
++results = root / "05_results_and_figures/03_gen3_validation_runs"
++results.mkdir(parents=True, exist_ok=True)
++run_dir = Path(tempfile.mkdtemp(prefix="02_sha256_", dir=results))
++output = run_dir / "完整SHA256清单.csv"
++sidecar = run_dir / "完整SHA256清单.csv.sha256"
++excluded_manifests = {selected_roots[-1] / output.name, selected_roots[-1] / sidecar.name}
+ excluded_parts = {"build", "__pycache__", ".cache", ".clangd", ".compile_commands"}
+ files = []
+-for path in root.rglob("*"):
+-    if not path.is_file() or path in (output, sidecar) or path.suffix == ".pyc":
++for selected_root in selected_roots:
++    if selected_root.is_symlink():
+         continue
+-    relative = path.relative_to(root)
+-    if any(part in excluded_parts for part in relative.parts):
+-        continue
+-    files.append((relative.as_posix(), path))
++    for directory, dirs, names in os.walk(selected_root, followlinks=False):
++        directory = Path(directory)
++        dirs[:] = [name for name in dirs
++                   if name not in excluded_parts and not (directory / name).is_symlink()]
++        for name in names:
++            path = directory / name
++            if (path.is_symlink() or not path.is_file()
++                    or path in excluded_manifests or path.suffix == ".pyc"):
++                continue
++            relative = path.relative_to(root)
++            if any(part in excluded_parts for part in relative.parts):
++                continue
++            files.append((relative.as_posix(), path))
+ 
+ with output.open("w", encoding="utf-8", newline="") as handle:
+     writer = csv.writer(handle)
+--- original/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py
++++ organized/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""NEW: reproducible SOFTWARE_SIM/host-build validation; never claims hardware pass."""
++"""新工作区 SOFTWARE_SIM/host-build 验证，不宣称硬件通过。"""
+ from __future__ import annotations
+ import csv
+ import json
+@@ -9,8 +9,11 @@
+ import subprocess
+ import tempfile
+ 
+-ROOT = Path(__file__).resolve().parents[1]
+-BUILD = ROOT / "build" / "repro"
++ROOT = Path(__file__).resolve().parents[4]
++NODE = ROOT / "01_lower_firmware_ps_pl/06_siteb_usw3_candidate"
++HOST = ROOT / "02_upper_host_pc/02_siteb_usw3_candidate"
++TRANSITION = ROOT / "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition"
++RESULTS = ROOT / "05_results_and_figures/03_gen3_validation_runs"
+ 
+ 
+ def run(cmd, cwd=ROOT, env=None):
+@@ -29,40 +32,52 @@
+ 
+ 
+ def main():
+-    BUILD.mkdir(parents=True, exist_ok=True)
+-    cflags = ["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror"]
+-    run(cflags + [str(ROOT / "node/src/siteb_acquisition.c"),
+-                  str(ROOT / "tests/test_cycle_tracker.c"), "-o", str(BUILD / "test_cycle_tracker")])
++    RESULTS.mkdir(parents=True, exist_ok=True)
++    run_root = Path(tempfile.mkdtemp(prefix="01_validation_", dir=RESULTS))
++    BUILD = run_root / "01_build"
++    BUILD.mkdir()
++    # 冻结C测试的 ../node/inc 引用需要保持原相对层级。
++    c_include = BUILD / "01_c_include"
++    shutil.copytree(NODE / "inc", c_include / "node/inc")
++    (c_include / "tests").mkdir()
++    cflags = ["gcc", "-std=c11", "-Wall", "-Wextra", "-Werror",
++              "-iquote", str(c_include / "tests")]
++    run(cflags + [str(NODE / "src/siteb_acquisition.c"),
++                  str(TRANSITION / "tests/test_cycle_tracker.c"), "-o", str(BUILD / "test_cycle_tracker")])
+     cycle_output = run([str(BUILD / "test_cycle_tracker")])
+-    run(cflags + ["-DSITEB_HOST_TEST", str(ROOT / "node/src/siteb_acquisition.c"),
+-                  str(ROOT / "node/src/wave_stream.c"), str(ROOT / "tests/test_wave_stream.c"),
++    run(cflags + ["-DSITEB_HOST_TEST", str(NODE / "src/siteb_acquisition.c"),
++                  str(NODE / "src/wave_stream.c"), str(TRANSITION / "tests/test_wave_stream.c"),
+                   "-o", str(BUILD / "test_wave_stream")])
+     wave_c_output = run([str(BUILD / "test_wave_stream")])
+-    bsp = ROOT.parent / "system_mobile_positioning/vitis/platform/export/platform/sw/standalone_ps7_cortexa9_0/include"
++    bsp = ROOT / "01_lower_firmware_ps_pl/01_active_mobile_positioning/vitis/platform/export/platform/sw/standalone_ps7_cortexa9_0/include"
+     node_syntax = run(["gcc", "-std=c11", "-Wall", "-Wextra", "-fsyntax-only", "-DSDT",
+-        "-I", str(ROOT / "node/inc"), "-I", str(bsp)] +
+-        [str(ROOT / "node/src" / name) for name in
++        "-I", str(NODE / "inc"), "-I", str(bsp)] +
++        [str(NODE / "src" / name) for name in
+          ("sound_speed.c", "slot_ctrl.c", "bram.c", "main.c", "join_fsm.c")])
+ 
+     qt_app = BUILD / "qt_app"; qt_app.mkdir(exist_ok=True)
+-    run(["qmake6", str(ROOT / "host/slot_system_ui/slot_system_ui.pro")], qt_app)
++    run(["qmake6", str(HOST / "slot_system_ui/slot_system_ui.pro")], qt_app)
+     run(["make", "-j2"], qt_app)
+     qt_tests = BUILD / "qt_tests"; qt_tests.mkdir(exist_ok=True)
+-    run(["qmake6", str(ROOT / "host/slot_system_ui/p03_logger_runtime_test.pro")], qt_tests)
++    run(["qmake6", str(HOST / "slot_system_ui/p03_logger_runtime_test.pro")], qt_tests)
+     run(["make", "-j2"], qt_tests)
+ 
+-    root_run = Path(tempfile.mkdtemp(prefix="siteb_synthetic_", dir=BUILD))
++    root_run = run_root / "02_synthetic_sessions"; root_run.mkdir()
+     env = os.environ.copy(); env["QT_QPA_PLATFORM"] = "offscreen"
++    # schema 测试自身使用 tempfile；把临时证据留在运行区，并禁止 host 产生 pyc。
++    temp_dir = BUILD / "02_tmp"; temp_dir.mkdir()
++    env["TMPDIR"] = str(temp_dir)
++    env["PYTHONDONTWRITEBYTECODE"] = "1"
+     sessions = {}
+     outputs = {}
+     for mode in ("complete", "incomplete", "replay", "e2", "e2-exit", "wave"):
+         run_dir = root_run / mode; run_dir.mkdir()
+         outputs[mode] = run([str(qt_tests / "p03_logger_runtime_test"), mode], run_dir, env)
+         sessions[mode] = one_session(run_dir)
+-    e2_check = run(["python3", str(ROOT / "host/slot_system_ui/check_e2_logs.py"),
+-                    str(sessions["e2"])])
++    e2_check = run(["python3", str(HOST / "slot_system_ui/check_e2_logs.py"),
++                    str(sessions["e2"])], env=env)
+     schema_check = run(["python3", "test_p03_schema.py"],
+-                       ROOT / "host/slot_system_ui")
++                       HOST / "slot_system_ui", env)
+ 
+     with (sessions["wave"] / "tof_raw.csv").open(newline="", encoding="utf-8") as f:
+         tof = list(csv.DictReader(f))
+@@ -72,7 +87,7 @@
+     assert tof[-1]["slot_status"] == "1" and tof[-1]["raw_acoustic_slot"] == "4"
+     assert len(cycles) == 1 and cycles[0]["cycle_complete"] == "1"
+ 
+-    evidence = ROOT / "evidence" / "SYNTHETIC_USW3示例"
++    evidence = run_root / "03_synthetic_evidence"
+     evidence.mkdir(parents=True, exist_ok=True)
+     for name in ("tof_raw.csv", "cycle_status.csv", "config_snapshot.json"):
+         shutil.copy2(sessions["wave"] / name, evidence / name)
+@@ -92,7 +107,7 @@
+         "synthetic_cycle_status_rows": len(cycles),
+         "note": "SYNTHETIC outputs are not experimental results or HARDWARE_PASS."
+     }
+-    (ROOT / "测试结果.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n",
++    (run_root / "测试结果.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n",
+                                           encoding="utf-8")
+     print(json.dumps(result, ensure_ascii=False, indent=2))
+ 

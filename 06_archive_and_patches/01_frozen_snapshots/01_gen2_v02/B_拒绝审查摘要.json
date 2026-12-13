@@ -1,0 +1,173 @@
+{
+  "status": "READ_ONLY_DIAGNOSTIC",
+  "points": {
+    "P1": {
+      "opportunities": 116,
+      "outputs": 102,
+      "rejections": 14,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 6,
+        "LOO_ATTRIBUTION_AMBIGUOUS": 2,
+        "OBSERVATION_MISSING_OR_STALE": 2,
+        "SUSPECT_LEAVES_LT3_NORMAL": 4
+      },
+      "m5_metrics": {
+        "n": 102,
+        "rmse": 0.05619295437399293,
+        "median": 0.055633985704158555,
+        "p95": 0.06140509131589714,
+        "p99": 0.06296151175054507,
+        "max": 0.06579332684860992
+      }
+    },
+    "P2": {
+      "opportunities": 121,
+      "outputs": 102,
+      "rejections": 19,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 6,
+        "ISOLATION_LEAVES_LT3_NORMAL": 5,
+        "LOO_ATTRIBUTION_AMBIGUOUS": 3,
+        "OBSERVATION_MISSING_OR_STALE": 5
+      },
+      "m5_metrics": {
+        "n": 102,
+        "rmse": 0.01948605073194243,
+        "median": 0.019007358429999652,
+        "p95": 0.031019385284826197,
+        "p99": 0.03564981289926001,
+        "max": 0.04034066021504101
+      }
+    },
+    "P3": {
+      "opportunities": 124,
+      "outputs": 119,
+      "rejections": 5,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 4,
+        "SUSPECT_LEAVES_LT3_NORMAL": 1
+      },
+      "m5_metrics": {
+        "n": 119,
+        "rmse": 0.016091927312019246,
+        "median": 0.015298240190155308,
+        "p95": 0.022335170389970172,
+        "p99": 0.022998924770507446,
+        "max": 0.02873129540386417
+      }
+    },
+    "P4": {
+      "opportunities": 132,
+      "outputs": 127,
+      "rejections": 5,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 4,
+        "LOO_ATTRIBUTION_AMBIGUOUS": 1
+      },
+      "m5_metrics": {
+        "n": 127,
+        "rmse": 0.01309712549842932,
+        "median": 0.01303428218519145,
+        "p95": 0.01935560777545545,
+        "p99": 0.020210400932767263,
+        "max": 0.020489199328382002
+      }
+    },
+    "P5": {
+      "opportunities": 122,
+      "outputs": 108,
+      "rejections": 14,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 5,
+        "ISOLATION_LEAVES_LT3_NORMAL": 2,
+        "LOO_ATTRIBUTION_AMBIGUOUS": 4,
+        "OBSERVATION_MISSING_OR_STALE": 3
+      },
+      "m5_metrics": {
+        "n": 108,
+        "rmse": 0.04950525299187674,
+        "median": 0.04996412610362613,
+        "p95": 0.06363089152863967,
+        "p99": 0.06622230382085535,
+        "max": 0.06700975812599656
+      }
+    },
+    "P6": {
+      "opportunities": 106,
+      "outputs": 89,
+      "rejections": 17,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 5,
+        "ISOLATION_LEAVES_LT3_NORMAL": 1,
+        "LOO_ATTRIBUTION_AMBIGUOUS": 1,
+        "OBSERVATION_MISSING_OR_STALE": 5,
+        "RECOVERY_LEAVES_LT3_NORMAL": 2,
+        "SUSPECT_LEAVES_LT3_NORMAL": 3
+      },
+      "m5_metrics": {
+        "n": 89,
+        "rmse": 0.08684075673733312,
+        "median": 0.08727003838262079,
+        "p95": 0.09370168514164953,
+        "p99": 0.09522494355471074,
+        "max": 0.09564526380656266
+      }
+    },
+    "P7": {
+      "opportunities": 208,
+      "outputs": 77,
+      "rejections": 131,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 4,
+        "ISOLATION_LEAVES_LT3_NORMAL": 11,
+        "OBSERVATION_MISSING_OR_STALE": 114,
+        "SUSPECT_LEAVES_LT3_NORMAL": 2
+      },
+      "m5_metrics": {
+        "n": 77,
+        "rmse": 0.11336677457326719,
+        "median": 0.1112528743797606,
+        "p95": 0.12437048376286071,
+        "p99": 0.13264459638842763,
+        "max": 0.14525772498262185
+      }
+    },
+    "P8": {
+      "opportunities": 114,
+      "outputs": 75,
+      "rejections": 39,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 30,
+        "LOO_ATTRIBUTION_AMBIGUOUS": 8,
+        "OBSERVATION_MISSING_OR_STALE": 1
+      },
+      "m5_metrics": {
+        "n": 75,
+        "rmse": 0.029583121933939915,
+        "median": 0.02963604294924746,
+        "p95": 0.03129680097197014,
+        "p99": 0.032078364917075546,
+        "max": 0.0325966313704567
+      }
+    },
+    "P9": {
+      "opportunities": 118,
+      "outputs": 70,
+      "rejections": 48,
+      "reason_counts": {
+        "BOOTSTRAP_OR_RECOVERY_HOLD": 14,
+        "LOO_ATTRIBUTION_AMBIGUOUS": 4,
+        "OBSERVATION_MISSING_OR_STALE": 3,
+        "SUSPECT_LEAVES_LT3_NORMAL": 27
+      },
+      "m5_metrics": {
+        "n": 70,
+        "rmse": 0.04893479582666795,
+        "median": 0.046406116824802876,
+        "p95": 0.07230691730412799,
+        "p99": 0.0770818173175674,
+        "max": 0.07884895212080953
+      }
+    }
+  }
+}

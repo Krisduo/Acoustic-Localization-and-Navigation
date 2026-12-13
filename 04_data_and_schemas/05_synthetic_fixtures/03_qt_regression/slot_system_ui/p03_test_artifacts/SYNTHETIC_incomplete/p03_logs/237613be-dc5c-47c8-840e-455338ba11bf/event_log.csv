@@ -1,0 +1,3 @@
+"session_id","run_id","event_id","event_code","event_name","target_anchor","timestamp_monotonic_ns","timestamp_wall_iso8601","operator_note"
+"237613be-dc5c-47c8-840e-455338ba11bf","573c3929-35d4-442e-a1fa-9895b508b404","E0001","100","RUN_START","","1111637629950306","2026-10-15T09:12:50.870Z",""
+"237613be-dc5c-47c8-840e-455338ba11bf","573c3929-35d4-442e-a1fa-9895b508b404","E0002","110","LOS_START","","1111637630233610","2026-10-15T09:12:50.871Z",""

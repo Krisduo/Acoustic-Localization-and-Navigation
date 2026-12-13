@@ -1,0 +1,3 @@
+# 04_data_and_schemas/02_calibration_and_maps/04_gen4_frozen_config
+
+G4 FROZEN参数唯一原件在03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/config.yaml；配置位置保留，不复制出易失同步的第二份。

@@ -1,0 +1,98 @@
+{
+  "checked_on": "2026-12-08",
+  "status": "BLOCKED_BUILD_HOST_AND_BOARD_UNAVAILABLE",
+  "project_root": "/home/xyhi/jrj/system/system_mobile_positioning",
+  "phase_1_passed": false,
+  "user_decisions": {
+    "execution": "switch_to_build_host",
+    "realtime_acceptance": "measure_baseline_only_no_pass_decision",
+    "realtime_tolerances": null
+  },
+  "environment": {
+    "vivado_in_path": false,
+    "vitis_in_path": false,
+    "arm_none_eabi_gcc_in_path": false,
+    "xsct_in_path": false,
+    "xsdb_in_path": false,
+    "hw_server_in_path": false,
+    "bounded_install_search_found_vendor_tools": false,
+    "local_ttyUSB_or_ttyACM_devices": [],
+    "connected_qoder_peer_devices": [],
+    "board_target": null,
+    "uart1_device": null
+  },
+  "patches": {
+    "stage_A": {
+      "file": "experiment1_stage_A_ps.patch",
+      "sha256": "d70696ba8ea8f831fcde8b47bd0d86ec58428752e09efa94f0084fd4e78371db",
+      "source_manifest_mismatches": []
+    },
+    "stage_B": {
+      "file": "experiment1_stage_B_pl.patch",
+      "sha256": "f2c4fbbcbd910b1d996d01c0f5989aa1e2b092a594fbb3ddf6308f54141ec2c1",
+      "source_manifest_mismatches": []
+    },
+    "git_commit": null,
+    "git_commit_note": "Source directory is not a Git repository; use patch and source-manifest hashes."
+  },
+  "source_checks": {
+    "xpr": "vivado/vivado.xpr",
+    "core_reference_line": 120,
+    "top_reference_line": 165,
+    "core_source": "vivado/vivado.srcs/sources_1/imports/rtl/img_opt_core.v",
+    "top_source": "vivado/vivado.srcs/sources_1/imports/rtl/img_opt_top.v",
+    "both_used_in_synthesis_and_implementation": true,
+    "old_import_path_is_not_active_file_path": true,
+    "status_offset_ps_and_pl": "0x004",
+    "ctrl_offset_ps_and_pl": "0x000",
+    "coordinate_offsets_ps_and_pl": ["0x090", "0x094"],
+    "ps_img_opt_base": "0x40020000",
+    "new_xsa_address_map_verified": false,
+    "cmake_source_collection": "vitis/Node/src/CMakeLists.txt:20 aux_source_directory; reconfigure is required to collect added source files",
+    "download_config": "vitis/Node/_ide/.theia/launch.json:24,42",
+    "download_bit_path": "Node/_ide/bitstream/system_wrapper.bit",
+    "download_elf_path": "Node/build/Node.elf",
+    "download_paths_verified_against_new_artifacts": false,
+    "exl1_wire_encoding": "Explicit little-endian field encoding; native struct layout is not transmitted",
+    "exl1_u64_encoding": "Two little-endian u32 halves; no xil_printf %llu dependency",
+    "irq_api": "Existing Cortex-A9 BSP macros are compatible at source level; real interrupt latency and UART overrun are not measured"
+  },
+  "current_run_artifacts": {
+    "bit": null,
+    "xsa": null,
+    "Node.elf": null,
+    "routed_timing_report": null,
+    "wns_ns": null,
+    "cross_compile_log": null,
+    "board_capture_raw_bin": null
+  },
+  "historical_report_not_current_acceptance": {
+    "path": "vivado/vivado.runs/impl_1/system_wrapper_timing_summary_routed.rpt",
+    "reported_wns_ns": 3.074,
+    "reported_whs_ns": 0.027,
+    "timing_summary_line": 147,
+    "applies_to_stage_B_changes": false
+  },
+  "board_acceptance": {
+    "logging_on_off": "NOT_RUN; baseline only until tolerances are defined",
+    "single_station_stop_restore": "NOT_RUN; use boot/meas identity and one-shot reported_flag semantics, not a nonexistent EXL1 is_fresh field",
+    "controlled_restart": "NOT_RUN; internal measurement counter resets to zero, first emitted measurement ID is one; new nonzero boot requires PC handshake",
+    "failure_path": "NOT_RUN; each invoked submit logs SOLVE; preserve IMU input for no-anchor testing and wait for old window observations to expire",
+    "short_log_replay": "NOT_RUN; exp_capture.py validates record provenance and completeness, not full numerical positioning replay"
+  },
+  "replay_prerequisites": [
+    "Actual 2-3 minute raw capture and event schedule",
+    "Per-run physical device to bs_addr to slot map and anchor XYZ configuration",
+    "Offline replay framework entry point and its required input schema",
+    "Additional IMU/UWB inputs if full numerical PL replay is required",
+    "Independent latency measurement or clock alignment; do not subtract unaligned IMU-source and PS clock values as queue delay"
+  ],
+  "actions_not_performed": [
+    "Vivado synthesis or implementation",
+    "Hardware XSA export",
+    "Vitis platform update or ARM ELF build",
+    "JTAG download or board reset",
+    "Flash write",
+    "Physical station stop/restore or board experiments"
+  ]
+}

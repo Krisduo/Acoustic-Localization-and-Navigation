@@ -1,0 +1,3 @@
+# 04_data_and_schemas/01_schemas_and_protocols/04_exl1_reference
+
+G3协议原件在01_lower_firmware_ps_pl/01_active_mobile_positioning/vitis/Node/inc/exp_log.h；配套说明见06_archive_and_patches/02_stage_a_b_patches/01_delivery/experiment1_delivery.txt。

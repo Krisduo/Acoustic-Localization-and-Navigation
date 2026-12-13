@@ -1,0 +1,9 @@
+metric,value,unit
+position_rows,5155,rows
+position_with_preceding_tof_within_200ms,5097,rows
+position_preceding_tof_delay_median,0.052,s
+position_preceding_tof_delay_p95,0.065,s
+preceding_anchor_0x0001,1194,rows
+preceding_anchor_0x0002,1408,rows
+preceding_anchor_0x0003,1295,rows
+preceding_anchor_0x0004,1247,rows

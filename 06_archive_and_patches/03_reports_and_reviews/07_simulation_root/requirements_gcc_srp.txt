@@ -1,0 +1,8 @@
+numpy
+scipy
+matplotlib
+pandas
+openpyxl
+PyYAML
+python-pptx
+pyroomacoustics

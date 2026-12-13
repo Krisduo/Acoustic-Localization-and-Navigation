@@ -1,0 +1,4502 @@
+--- a/vitis/Node/inc/bs_group.h
++++ b/vitis/Node/inc/bs_group.h
+@@ -38,6 +38,7 @@
+ void bs_group_apply(void);
+ uint8_t bs_group_has_pending(void); 
+ uint8_t bs_group_get_count(void);
++uint32_t bs_group_duplicate_config_count(void);
+ const BsEntry *bs_group_get(uint8_t index);
+ const SlotDesc *bs_group_get_slot_desc(void);
+ uint8_t bs_group_is_my_slot(uint8_t slot);
+--- /dev/null
++++ b/vitis/Node/inc/exp_irq.h
+@@ -0,0 +1,22 @@
++#ifndef EXP_IRQ_H
++#define EXP_IRQ_H
++
++#include "xil_exception.h"
++#include <stdint.h>
++
++static inline uint32_t exp_irq_save(void)
++{
++    uint32_t state = mfcpsr();
++    Xil_ExceptionDisable();
++    __asm__ volatile ("" ::: "memory");
++    return state;
++}
++
++static inline void exp_irq_restore(uint32_t state)
++{
++    __asm__ volatile ("" ::: "memory");
++    if ((state & XIL_EXCEPTION_IRQ) == 0u)
++        Xil_ExceptionEnable();
++}
++
++#endif
+--- /dev/null
++++ b/vitis/Node/inc/exp_log.h
+@@ -0,0 +1,75 @@
++#ifndef EXP_LOG_H
++#define EXP_LOG_H
++
++#include <stdint.h>
++
++#ifndef EXP_LOG_DEFAULT_ENABLE
++#define EXP_LOG_DEFAULT_ENABLE 1
++#endif
++#define EXP_CONFIG_VER 0x00010001u
++#define EXP_LOG_SCHEMA_VER 1u
++
++extern volatile uint8_t g_exp_log_enable;
++extern volatile uint32_t g_boot_id;
++
++typedef enum {
++    EXP_MEAS_OK, EXP_MEAS_NO_PEAK, EXP_MEAS_INVALID_SLOT_MAP,
++    EXP_MEAS_UNKNOWN_BS, EXP_MEAS_HDIST_INVALID, EXP_MEAS_OPT_DISABLED,
++    EXP_MEAS_BRAM_OVERRUN
++} exp_meas_status_t;
++
++typedef enum {
++    EXP_POS_VALID_ABS, EXP_POS_PREDICTED_ONLY, EXP_POS_INVALID
++} exp_pos_type_t;
++
++typedef struct {
++    uint32_t boot_id, meas_id;
++    uint8_t slot_id;
++    uint16_t bs_addr;
++    int8_t bs_idx;
++    uint64_t isr_ts_us, proc_ts_us;
++    float tof_ms, sound_speed_mps, d3d_m, dxy_m, z_tag_m;
++    uint8_t status_code, tof_valid, hdist_valid;
++} exp_meas_record_t;
++
++typedef struct {
++    uint32_t solve_id;
++    uint64_t solve_ts_us;
++    uint32_t win_rev;
++    uint8_t win_imu_count;
++    uint16_t win_us_valid_cnt, win_uwb_valid_cnt;
++    uint8_t active_us_mask, success, reason_code;
++    uint32_t pl_status_raw, config_ver;
++} exp_solve_record_t;
++
++typedef struct {
++    uint32_t solve_id;
++    uint16_t ref_index, ref_count;
++    uint32_t frame_idx;
++    uint8_t window_idx, bs_idx;
++    uint32_t meas_boot_id, meas_id;
++    float dxy_m;
++    uint64_t us_ts_us, isr_ts_us, imu_ts_us;
++    float imu_source_ts_s;
++    int32_t dxy_q12, rel_q12;
++} exp_used_ref_t;
++
++typedef struct {
++    uint32_t solve_id;
++    uint64_t pos_ts_us;
++    float x_m, y_m;
++    uint8_t output_valid, output_type;
++} exp_pos_record_t;
++
++void exp_log_init(uint16_t node_addr);
++void exp_log_poll(uint64_t now_us);
++void exp_log_meas(const exp_meas_record_t *record);
++void exp_log_solve(const exp_solve_record_t *record);
++void exp_log_used_ref(const exp_used_ref_t *record);
++void exp_log_pos(const exp_pos_record_t *record);
++void exp_log_set_slot_counters(uint32_t invalid, uint32_t unmatched,
++                               uint32_t duplicate);
++uint32_t exp_log_drop_count(void);
++uint32_t exp_log_high_water(void);
++
++#endif
+--- a/vitis/Node/inc/img_opt.h
++++ b/vitis/Node/inc/img_opt.h
+@@ -25,14 +25,40 @@
+ void img_opt_set_bs_us(const float bs_xy[8]);
+ void img_opt_set_bs_uwb(const float bs_xy[8]);
+ 
+-void img_opt_update_vel(uint64_t  ts_us, float vx, float vy);
+-void img_opt_set_us(uint8_t bs_idx,
+-                    float dist_m,
+-                    uint64_t ts_us,
+-                    uint8_t valid);
++typedef enum {
++    OPT_OK = 0,
++    OPT_FAIL_DISABLED,
++    OPT_FAIL_EMPTY_WIN,
++    OPT_FAIL_NO_NEW_REV,
++    OPT_FAIL_NO_ANCHOR,
++    OPT_FAIL_PL_TIMEOUT,
++    OPT_FAIL_PL_NUMERICAL,
++    OPT_FAIL_NOT_CONVERGED,
++    OPT_FAIL_PL_STATUS_UNSUPPORTED
++} img_opt_fail_reason_t;
++
++#define IMG_STATUS_VERSION_MASK 0xff000000u
++#define IMG_STATUS_VERSION_V1   0xa1000000u
++#define IMG_STATUS_EST_VALID    (1u << 8)
++#define IMG_STATUS_SOLVER_FAIL  (1u << 9)
++#define IMG_STATUS_CONVERGED    (1u << 10)
++#define IMG_STATUS_ITER_SHIFT   16u
++
++typedef struct {
++    uint32_t solve_id;
++    img_opt_fail_reason_t reason;
++    float x, y;
++    uint8_t output_valid, iter_used;
++    uint32_t pl_status_raw;
++} img_opt_result_t;
++
++void img_opt_update_vel(uint64_t ts_us, float source_ts_s, float vx, float vy);
++void img_opt_set_us(uint8_t bs_idx, float dist_m, uint64_t ts_us,
++                    uint64_t isr_ts_us, uint32_t meas_boot_id,
++                    uint32_t meas_id, uint8_t valid);
+ void img_opt_set_uwb(uint8_t bs_idx, float dist_m, uint8_t valid);
+ 
+-bool img_opt_submit(float *est_x, float *est_y);
++img_opt_result_t img_opt_submit_ex(void);
+ uint32_t img_opt_frame_count(void);
+ 
+ #endif
+--- a/vitis/Node/inc/sound_speed.h
++++ b/vitis/Node/inc/sound_speed.h
+@@ -17,5 +17,7 @@
+ void sound_speed_update(const uint8_t *payload, uint8_t len);
+ float sound_speed_get(uint16_t bs_addr);
+ uint16_t sound_measure_get_sender_by_slot(uint8_t current_acoustic_slot);
++void sound_measure_get_map_counts(uint32_t *invalid, uint32_t *unmatched,
++                                  uint32_t *duplicate);
+ 
+ #endif /* SOUND_SPEED_H */
+--- a/vitis/Node/inc/us_locator.h
++++ b/vitis/Node/inc/us_locator.h
+@@ -2,19 +2,29 @@
+ #define US_LOCATOR_H
+ 
+ #include <stdint.h>
+-#include "us_ls_core.h"  // 复用 Position2D、UsLsStat
++#include "us_ls_core.h"
++#include "wave_stream.h"
++#include "exp_log.h"
+ 
+ #define FIELD_X_MIN  (-100.0f)
+ #define FIELD_X_MAX  (100.0f)
+ #define FIELD_Y_MIN  (-100.0f)
+ #define FIELD_Y_MAX  (100.0f)
+ 
+-extern float   g_us_latest_tof_ms[4];
+-extern uint8_t g_us_latest_valid[4];
++typedef struct {
++    uint32_t boot_id, meas_id;
++    uint64_t rx_ts_us;
++    uint16_t bs_addr;
++    float tof_ms, dxy_m;
++    uint8_t tof_valid, hdist_valid, reported_flag;
++} us_latest_measurement_t;
++
++extern us_latest_measurement_t g_us_latest[4];
+ 
+ void              us_locator_init(void);
+ void us_locator_sync_anchors(void);
+-void us_locator_on_tof(uint16_t bs_addr,float tof_ms,uint64_t timestamp_us);
++void us_locator_on_tof(const WaveMeasurementIdentity *identity, float tof_ms,
++                       uint64_t timestamp_us, exp_meas_record_t *record);
+ const Position2D *us_locator_get_pos(void);
+ const UsLsStat   *us_locator_get_stat(void);
+ 
+--- a/vitis/Node/src/axi_timer.c
++++ b/vitis/Node/src/axi_timer.c
+@@ -3,6 +3,7 @@
+ #include "../inc/protocol.h"
+ #include "../inc/slot_ctrl.h"
+ #include "xil_exception.h"
++#include "../inc/exp_irq.h"
+ 
+ utc_time_t g_utc;
+ CrystalCompensation g_comp;
+@@ -226,11 +227,8 @@
+ }
+ uint64_t timestamp_now_us(void)
+ {
+-    uint64_t t;
+-
+-    Xil_ExceptionDisable();
+-    t = g_monotonic_us;
+-    Xil_ExceptionEnable();
+-
++    uint32_t irq = exp_irq_save();
++    uint64_t t = g_monotonic_us;
++    exp_irq_restore(irq);
+     return t;
+ }
+--- a/vitis/Node/src/bram.c
++++ b/vitis/Node/src/bram.c
+@@ -3,134 +3,95 @@
+ #include "../inc/sound_speed.h"
+ #include "../inc/slot_ctrl.h"
+ #include "../inc/us_locator.h"
+-#include "../inc/wave_stream.h" /* NEW */
+-#include "../inc/bs_group.h" /* NEW: preserve existing address-to-index mapping. */
+-#include "../inc/img_opt.h" /* NEW: capture starts with the existing positioning gate. */
+-#include <xil_printf.h>
+-#include "../inc/axi_timer.h"
++#include "../inc/wave_stream.h"
++#include "../inc/img_opt.h"
++#include "../inc/exp_irq.h"
++#include "../inc/exp_log.h"
++#include <math.h>
+ 
+-static int32_t pcm_data[DATA_NUM] = {0};
+-static volatile int bram_pending = 0;
+-/* Lock the acoustic slot at the instant the BRAM frame is completed. */
+-static volatile uint8_t bram_slot_latched = 0xFF;
+-static volatile WaveMeasurementIdentity bram_identity_latched; /* NEW */
+-static double time_at_point = 0;
+-extern utc_time_t g_utc;
+-static volatile uint32_t s_bram_intr_cnt = 0;
+-
++static int32_t pcm_data[DATA_NUM];
++static volatile uint8_t bram_pending, bram_overwritten;
++static volatile WaveMeasurementIdentity bram_identity_latched;
++static volatile uint32_t s_bram_intr_cnt;
+ 
+ void IntrHandler(void)
+ {
+     s_bram_intr_cnt++;
+     uint8_t slot = slot_ctrl_bs_get_acoustic_slot();
+     WaveMeasurementIdentity identity =
+-        wave_stream_begin_measurement(slot, timestamp_now_us()); // NEW
++        wave_stream_begin_measurement(slot, timestamp_now_us());
++    identity.bs_addr = sound_measure_get_sender_by_slot(slot);
+     if (bram_pending) {
+-        /* NEW: do not relabel an overwritten BRAM image as a complete frame. */
++        bram_overwritten = 1;
+         wave_stream_note_measurement_drop();
+         return;
+     }
+-    bram_slot_latched = slot;
+     bram_identity_latched = identity;
+     bram_pending = 1;
+ }
+ 
+-/* NEW: query the existing service-group mapping; never create a new mapping. */
+-static uint8_t existing_anchor_index(uint16_t bs_addr)
+-{
+-    uint8_t count = bs_group_get_count();
+-    for (uint8_t i = 0; i < count; ++i) {
+-        const BsEntry *bs = bs_group_get(i);
+-        if (bs && bs->addr == bs_addr) return i;
+-    }
+-    return 0xffu;
+-}
+-
+ int bram_intr_init(XScuGic *intc)
+ {
+-    int Status;
+     XScuGic_SetPriorityTriggerType(intc, BRAM_INTR_ID, 0x97, 0x03);
+-
+-    Status = XScuGic_Connect(intc, BRAM_INTR_ID, (Xil_ExceptionHandler)IntrHandler, NULL);
+-
+-    if (Status != XST_SUCCESS)
+-    {
+-        return XST_FAILURE;
+-    } 
++    int status = XScuGic_Connect(intc, BRAM_INTR_ID,
++                               (Xil_ExceptionHandler)IntrHandler, NULL);
++    if (status != XST_SUCCESS) return XST_FAILURE;
+     XScuGic_Enable(intc, BRAM_INTR_ID);
+-
+     return XST_SUCCESS;
+ }
+ 
+ double bram_read_process(ConfigParams *params)
+ {
+-    if(bram_pending)
+-    {
+-        int32_t read_data;
+-        volatile int pcm_index = 0;
+-        uint8_t slot = bram_slot_latched;
+-        WaveMeasurementIdentity identity = bram_identity_latched; // NEW
+-        bram_pending = 0;
+-        uint16_t sender = sound_measure_get_sender_by_slot(slot);
+-        identity.bs_addr = sender;
+-        
+-        // ── 计时点1:开始 ──────────────────────────
+-        // uint32_t t0 = g_utc.ms * 1000u + g_utc.us;
++    WaveMeasurementIdentity identity;
++    uint32_t generation, invalid, unmatched, duplicate;
++    uint8_t overwritten;
++    uint32_t irq = exp_irq_save();
++    if (!bram_pending) {
++        exp_irq_restore(irq);
++        return 0;
++    }
++    identity = bram_identity_latched;
++    generation = s_bram_intr_cnt;
++    overwritten = bram_overwritten;
++    bram_pending = bram_overwritten = 0;
++    exp_irq_restore(irq);
+ 
++    sound_measure_get_map_counts(&invalid, &unmatched, &duplicate);
++    exp_log_set_slot_counters(invalid, unmatched, duplicate);
++    if (!overwritten) {
++        for (int i = 0; i < DATA_NUM; i++) {
++            int32_t value = XBram_ReadReg(XPAR_BRAM_0_BASEADDR,
++                                          BRAM_DATA_BYTE * (START_ADDR + 1 + i));
++            pcm_data[i] = value >> 8;
++        }
++        overwritten = generation != s_bram_intr_cnt;
++    }
++    if (overwritten) {
++        exp_meas_record_t dropped = {0};
++        dropped.boot_id = identity.boot_id;
++        dropped.meas_id = identity.measurement_id;
++        dropped.slot_id = identity.acoustic_slot;
++        dropped.bs_addr = identity.bs_addr;
++        dropped.bs_idx = -1;
++        dropped.isr_ts_us = identity.device_tick_us;
++        dropped.proc_ts_us = timestamp_now_us();
++        dropped.tof_ms = dropped.sound_speed_mps = dropped.d3d_m = dropped.dxy_m = NAN;
++        dropped.z_tag_m = Z_TAG;
++        dropped.status_code = EXP_MEAS_BRAM_OVERRUN;
++        exp_log_meas(&dropped);
++        return 0;
++    }
+ 
+-        for (int i = BRAM_DATA_BYTE*(START_ADDR + 1);
+-                i < BRAM_DATA_BYTE*(START_ADDR + DATA_NUM + 1);
+-                i += BRAM_DATA_BYTE)
+-        {
+-            read_data = XBram_ReadReg(XPAR_BRAM_0_BASEADDR, i);
+-            pcm_data[pcm_index++] = (read_data >> 8);
+-        }
+-
+-        // ── 计时点2:读BRAM完成 ────────────────────
+-        // uint32_t t1 = g_utc.ms * 1000u + g_utc.us;
+-
+-        time_at_point = calculate_distance(pcm_data, DATA_NUM, params);
+-        
+-        // ── 计时点3:计算距离完成 ──────────────────
+-        // uint32_t t2 = g_utc.ms * 1000u + g_utc.us;
+-        
+-        // uint8_t  slot_after   = slot_ctrl_bs_get_acoustic_slot();
+-        // uint16_t 发送er_after = sound_measure_get_发送er_by_slot(slot_after);
+-
+-        // if (发送er_before != 发送er_after)
+-        // {
+-        //     xil_printf("[bram] 跨时隙丢弃:bs %u -> %u(超时或时间同步跳变)\r\n",
+-        //                发送er_before, 发送er_after);
+-        // }
+-        if (time_at_point > 0 && sender != 0 && img_opt_is_enabled())
+-        {
+-            // 转换为ms,喂给定位模块
+-            float tof_ms = (float)(time_at_point);  // calculate_distance 返回的已经是ms
+-            uint64_t ts_us = timestamp_now_us();
+-            uint8_t found_idx = existing_anchor_index(sender); // NEW
+-            uint8_t valid_mask = found_idx < 8u ? (uint8_t)(1u << found_idx) : 0u;
+-            /* NEW: same TOF bits/mapping as the existing report, now paired
+-             * with the ID and device completion time allocated in the ISR. */
+-            wave_stream_send_range(&identity, tof_ms, found_idx, valid_mask);
+-            us_locator_on_tof(sender, tof_ms, ts_us);
+-        }
+-        /* NEW: PCM is already safe in DDR; delayed UART never rereads BRAM. */
+-        if (sender != 0u && img_opt_is_enabled())
+-            wave_stream_capture_if_due(&identity, pcm_data, DATA_NUM);
+-        
+-        // ── 计时点4:定位完成 ──────────────────────
+-        // uint32_t t3 = g_utc.ms * 1000u + g_utc.us;
+-
+-        // printf("[timing] bram=%d us  calc=%d us  定位ate=%d us  total=%d us\r\n",
+-        //            t1 - t0,
+-        //            t2 - t1,
+-        //            t3 - t2,
+-        //            t3 - t0);
+-            printf("[bram] cnt=%u slot=%u sender=0x%04X tof=%.3f\r\n",
+-                   (unsigned)s_bram_intr_cnt, slot, sender, time_at_point);
+-       
+-        return time_at_point;
+-        
++    float tof_ms = calculate_distance(pcm_data, DATA_NUM, params);
++    uint64_t proc_ts_us = timestamp_now_us();
++    exp_meas_record_t record;
++    us_locator_on_tof(&identity, tof_ms, proc_ts_us, &record);
++    if (record.tof_valid && identity.bs_addr != 0 && img_opt_is_enabled()) {
++        uint8_t index = record.bs_idx < 0 ? 0xffu : (uint8_t)record.bs_idx;
++        uint8_t mask = index < 4 ? (uint8_t)(1u << index) : 0;
++        wave_stream_send_range(&identity, tof_ms, index, mask);
+     }
+-    return 0;
++    if (identity.bs_addr != 0 && img_opt_is_enabled())
++        wave_stream_capture_if_due(&identity, pcm_data, DATA_NUM);
++    return tof_ms;
+ }
+--- a/vitis/Node/src/bs_group.c
++++ b/vitis/Node/src/bs_group.c
+@@ -16,6 +16,7 @@
+ static SlotDesc s_slot_pending = {0, 1, 0};
+  
+ static uint8_t  s_pending = 0;
++static volatile uint32_t s_duplicate_config_count;
+  
+ /* ================================================================
+  * 接口实现
+@@ -101,6 +102,22 @@
+     s_slot_active  = s_slot_pending;
+     s_pending      = 0;
+  
++    for (uint8_t i = 0; i < s_count_active; i++) {
++        uint8_t slot = s_bs_active[i].acoustic_slot;
++        uint8_t matches = 0, seen = 0;
++        for (uint8_t j = 0; j < s_count_active; j++) {
++            if (s_bs_active[j].acoustic_slot == slot) {
++                matches++;
++                if (j < i) seen = 1;
++            }
++        }
++        if (!seen && matches > 1) {
++            s_duplicate_config_count++;
++            xil_printf("[bs_group] duplicate_slot=%u entries=%u config_count=%lu\r\n",
++                       slot, matches, (unsigned long)s_duplicate_config_count);
++        }
++    }
++
+     // 打印：新服务组已生效
+     xil_printf("[bs_group] service group active bs_count=%d "
+                "first=%d step=%d count=%d\r\n",
+@@ -120,6 +137,11 @@
+     return s_count_active;
+ }
+  
++uint32_t bs_group_duplicate_config_count(void)
++{
++    return s_duplicate_config_count;
++}
++
+ const BsEntry *bs_group_get(uint8_t index)
+ {
+     if (index >= s_count_active) return NULL;
+--- /dev/null
++++ b/vitis/Node/src/exp_log.c
+@@ -0,0 +1,398 @@
++/* 独占 UART1，显式编码以避免结构填充与旧 boot0 身份追认。 */
++#include "exp_log.h"
++#include "bs_group.h"
++#include "exp_irq.h"
++#include "xil_io.h"
++#include <stddef.h>
++#include <string.h>
++
++#define LOG_RING_SIZE 65536u
++#define LOG_RING_MASK (LOG_RING_SIZE - 1u)
++#define LOG_MAX_PAYLOAD 256u
++#define LOG_TEXT_SIZE 128u
++#define LOG_UART_BASE 0xe0001000u
++#define LOG_UART_SR (LOG_UART_BASE + 0x2cu)
++#define LOG_UART_FIFO (LOG_UART_BASE + 0x30u)
++#define LOG_RX_EMPTY 0x02u
++#define LOG_TX_FULL 0x10u
++#define LOG_PERIOD_US 1000000ull
++
++enum { LOG_MEAS = 1, LOG_SOLVE, LOG_USED_REF, LOG_POS, LOG_STATUS,
++       LOG_TEXT, LOG_HELLO, LOG_BOOT_ACK };
++
++volatile uint8_t g_exp_log_enable = EXP_LOG_DEFAULT_ENABLE;
++/* 只依赖冷启动 BSS 初始化；exp_log_init 重入绝不清除已分配身份。 */
++volatile uint32_t g_boot_id = 0u;
++
++static uint8_t s_ring[LOG_RING_SIZE];
++static uint32_t s_head, s_tail, s_used, s_highwater, s_drops;
++static uint32_t s_next_seq = 1u;
++static uint32_t s_invalid, s_unmatched, s_duplicate;
++static uint16_t s_node_addr;
++static uint8_t s_initialized, s_hello_sent, s_status_sent;
++static uint64_t s_last_hello, s_last_status;
++static uint8_t s_text[LOG_TEXT_SIZE];
++static uint16_t s_text_len;
++static uint32_t s_text_boot;
++static char s_rx[32];
++static uint8_t s_rx_len, s_rx_discard;
++
++typedef struct {
++    uint32_t pos, crc;
++    uint16_t total;
++} log_writer_t;
++
++/* 以下 writer 辅助函数只在已经保存并屏蔽 IRQ 的临界区内调用。 */
++static void put_raw(log_writer_t *w, uint8_t v)
++{
++    s_ring[w->pos] = v;
++    w->pos = (w->pos + 1u) & LOG_RING_MASK;
++}
++
++static void put_u8(log_writer_t *w, uint8_t v)
++{
++    unsigned int bit;
++    put_raw(w, v);
++    w->crc ^= v;
++    for (bit = 0; bit < 8u; ++bit)
++        w->crc = (w->crc >> 1) ^ ((0u - (w->crc & 1u)) & 0xedb88320u);
++}
++
++static void put_u16(log_writer_t *w, uint16_t v)
++{
++    put_u8(w, (uint8_t)v);
++    put_u8(w, (uint8_t)(v >> 8));
++}
++
++static void put_u32(log_writer_t *w, uint32_t v)
++{
++    put_u16(w, (uint16_t)v);
++    put_u16(w, (uint16_t)(v >> 16));
++}
++
++static void put_u64(log_writer_t *w, uint64_t v)
++{
++    put_u32(w, (uint32_t)v);
++    put_u32(w, (uint32_t)(v >> 32));
++}
++
++/* memcpy 只提取单个浮点的位模式，绝不传输结构体的填充/本机布局。 */
++static void put_f32(log_writer_t *w, float v)
++{
++    uint32_t bits;
++    typedef char float_must_be_32_bits[(sizeof(float) == 4u) ? 1 : -1];
++    (void)sizeof(float_must_be_32_bits);
++    memcpy(&bits, &v, sizeof(bits));
++    put_u32(w, bits);
++}
++
++/* 丢新也消耗序号，方便 PC 观察缺口；空间不足时一个字节都不发布。 */
++static int begin_record(log_writer_t *w, uint8_t type, uint16_t len,
++                        uint32_t boot)
++{
++    uint32_t seq = s_next_seq++;
++    if (len > LOG_MAX_PAYLOAD || LOG_RING_SIZE - s_used < (uint32_t)len + 20u) {
++        if (s_drops != UINT32_MAX)
++            ++s_drops;
++        return 0;
++    }
++    w->pos = s_head;
++    w->crc = 0xffffffffu;
++    w->total = (uint16_t)(len + 20u);
++    put_u8(w, 'E'); put_u8(w, 'X'); put_u8(w, 'L'); put_u8(w, '1');
++    put_u8(w, EXP_LOG_SCHEMA_VER);
++    put_u8(w, type);
++    put_u16(w, len);
++    put_u32(w, seq);
++    put_u32(w, boot);
++    return 1;
++}
++
++/* CRC 完成后才推进公开 head/used；消费者永远看不到半帧。 */
++static void end_record(log_writer_t *w)
++{
++    uint32_t crc = w->crc ^ 0xffffffffu;
++    put_raw(w, (uint8_t)crc);
++    put_raw(w, (uint8_t)(crc >> 8));
++    put_raw(w, (uint8_t)(crc >> 16));
++    put_raw(w, (uint8_t)(crc >> 24));
++    s_head = w->pos;
++    s_used += w->total;
++    if (s_used > s_highwater)
++        s_highwater = s_used;
++}
++
++/* 配置快照是本实验约定值，不读取/改变求解器：u32,f32,i32,f32,u16,u16。 */
++static void put_config(log_writer_t *w)
++{
++    put_u32(w, EXP_CONFIG_VER);
++    put_f32(w, 100.0f); /* sUS，USED_REF 的 scale 同口径。 */
++    put_u32(w, 1u);    /* stopQ12，有符号 Q12 整数阈值。 */
++    put_f32(w, 0.0f);  /* Ztag，米。 */
++    put_u16(w, 30u);   /* window，帧。 */
++    put_u16(w, 10u);   /* maxiter。 */
++}
++
++/* 重复初始化无副作用：不丢队列、不重置开关、不重置已分配 boot_id。 */
++void exp_log_init(uint16_t node_addr)
++{
++    uint32_t irq = exp_irq_save();
++    if (!s_initialized) {
++        s_node_addr = node_addr;
++        s_initialized = 1u;
++    }
++    exp_irq_restore(irq);
++}
++
++/* MEAS: u32 boot,u32 meas,u8 slot,u16 addr,i8 idx,u64*2,f32*5,u8*3 =51B。 */
++void exp_log_meas(const exp_meas_record_t *r)
++{
++    log_writer_t w;
++    uint32_t irq = exp_irq_save();
++    if (s_initialized && g_exp_log_enable && r &&
++        begin_record(&w, LOG_MEAS, 51u, r->boot_id)) {
++        put_u32(&w, r->boot_id); put_u32(&w, r->meas_id);
++        put_u8(&w, r->slot_id); put_u16(&w, r->bs_addr);
++        put_u8(&w, (uint8_t)r->bs_idx);
++        put_u64(&w, r->isr_ts_us); put_u64(&w, r->proc_ts_us);
++        put_f32(&w, r->tof_ms); put_f32(&w, r->sound_speed_mps);
++        put_f32(&w, r->d3d_m); put_f32(&w, r->dxy_m); put_f32(&w, r->z_tag_m);
++        put_u8(&w, r->status_code); put_u8(&w, r->tof_valid);
++        put_u8(&w, r->hdist_valid);
++        end_record(&w);
++    }
++    exp_irq_restore(irq);
++}
++
++/* SOLVE 按 exp_solve_record_t 字段顺序编码，无结构体填充，共32B。 */
++void exp_log_solve(const exp_solve_record_t *r)
++{
++    log_writer_t w;
++    uint32_t irq = exp_irq_save();
++    if (s_initialized && g_exp_log_enable && r &&
++        begin_record(&w, LOG_SOLVE, 32u, g_boot_id)) {
++        put_u32(&w, r->solve_id); put_u64(&w, r->solve_ts_us);
++        put_u32(&w, r->win_rev); put_u8(&w, r->win_imu_count);
++        put_u16(&w, r->win_us_valid_cnt); put_u16(&w, r->win_uwb_valid_cnt);
++        put_u8(&w, r->active_us_mask); put_u8(&w, r->success);
++        put_u8(&w, r->reason_code); put_u32(&w, r->pl_status_raw);
++        put_u32(&w, r->config_ver);
++        end_record(&w);
++    }
++    exp_irq_restore(irq);
++}
++
++/* 独立保存测量 boot，避免握手过渡期给旧测量补身份。 */
++void exp_log_used_ref(const exp_used_ref_t *r)
++{
++    log_writer_t w;
++    uint32_t irq = exp_irq_save();
++    if (s_initialized && g_exp_log_enable && r &&
++        begin_record(&w, LOG_USED_REF, 72u, g_boot_id)) {
++        put_u32(&w, r->solve_id); put_u16(&w, r->ref_index);
++        put_u16(&w, r->ref_count); put_u32(&w, r->frame_idx);
++        put_u8(&w, r->window_idx); put_u8(&w, r->bs_idx);
++        put_u32(&w, r->meas_boot_id); put_u32(&w, r->meas_id);
++        put_f32(&w, r->dxy_m);
++        put_u64(&w, r->us_ts_us); put_u64(&w, r->isr_ts_us);
++        put_u64(&w, r->imu_ts_us); put_f32(&w, r->imu_source_ts_s);
++        put_u32(&w, (uint32_t)r->dxy_q12); put_u32(&w, (uint32_t)r->rel_q12);
++        put_f32(&w, 1.0f); put_f32(&w, 100.0f);
++        put_u8(&w, 0u); /* ACTIVE */
++        put_u8(&w, 0u); /* NONE */
++        end_record(&w);
++    }
++    exp_irq_restore(irq);
++}
++
++/* POS 按头文件字段顺序，共22B；不因是否有效而自行过滤结果。 */
++void exp_log_pos(const exp_pos_record_t *r)
++{
++    log_writer_t w;
++    uint32_t irq = exp_irq_save();
++    if (s_initialized && g_exp_log_enable && r &&
++        begin_record(&w, LOG_POS, 22u, g_boot_id)) {
++        put_u32(&w, r->solve_id); put_u64(&w, r->pos_ts_us);
++        put_f32(&w, r->x_m); put_f32(&w, r->y_m);
++        put_u8(&w, r->output_valid); put_u8(&w, r->output_type);
++        end_record(&w);
++    }
++    exp_irq_restore(irq);
++}
++
++/* 即使日志关闭也维护诊断快照，避免 enable 改变主逻辑/统计口径。 */
++void exp_log_set_slot_counters(uint32_t invalid, uint32_t unmatched,
++                               uint32_t duplicate)
++{
++    uint32_t irq = exp_irq_save();
++    s_invalid = invalid; s_unmatched = unmatched; s_duplicate = duplicate;
++    exp_irq_restore(irq);
++}
++
++uint32_t exp_log_drop_count(void)
++{
++    uint32_t irq = exp_irq_save();
++    uint32_t value = s_drops;
++    exp_irq_restore(irq);
++    return value;
++}
++
++uint32_t exp_log_high_water(void)
++{
++    uint32_t irq = exp_irq_save();
++    uint32_t value = s_highwater;
++    exp_irq_restore(irq);
++    return value;
++}
++
++/* 调用者已屏蔽 IRQ；关闭时丢弃尚未成帧的文本，不创建新 TEXT。 */
++static void flush_text(void)
++{
++    log_writer_t w;
++    uint16_t i;
++    if (s_text_len && g_exp_log_enable &&
++        begin_record(&w, LOG_TEXT, s_text_len, s_text_boot)) {
++        for (i = 0; i < s_text_len; ++i)
++            put_u8(&w, s_text[i]);
++        end_record(&w);
++    }
++    s_text_len = 0u;
++}
++
++/* 覆盖 BSP stdout，避免裸文本混入二进制流。 */
++void outbyte(char c)
++{
++    uint32_t irq = exp_irq_save();
++    if (s_initialized && g_exp_log_enable) {
++        if (!s_text_len)
++            s_text_boot = g_boot_id;
++        s_text[s_text_len++] = (uint8_t)c;
++        if (c == '\n' || s_text_len == LOG_TEXT_SIZE)
++            flush_text();
++    } else {
++        s_text_len = 0u;
++    }
++    exp_irq_restore(irq);
++}
++
++/* 只接受完整十进制非零 uint32，拒绝符号、尾垃圾、溢出和运行中换身份。 */
++static void handle_command(void)
++{
++    uint32_t irq = exp_irq_save();
++    if (strcmp(s_rx, "EXP_LOG 0") == 0) {
++        g_exp_log_enable = 0u;
++        s_text_len = 0u;
++    } else if (strcmp(s_rx, "EXP_LOG 1") == 0) {
++        g_exp_log_enable = 1u;
++    } else if (strncmp(s_rx, "EXP_BOOT ", 9u) == 0) {
++        const char *p = s_rx + 9;
++        uint32_t id = 0u;
++        int valid = (*p != '\0');
++        for (; *p && valid; ++p) {
++            uint32_t digit = (uint32_t)(unsigned char)*p - (uint32_t)'0';
++            if (digit > 9u || id > (UINT32_MAX - digit) / 10u)
++                valid = 0;
++            else
++                id = id * 10u + digit;
++        }
++        if (valid && id && (!g_boot_id || g_boot_id == id)) {
++            log_writer_t w;
++            /* 已收集文本属于当时的身份，先封包，不能事后改成新 boot。 */
++            flush_text();
++            g_boot_id = id;
++            if (begin_record(&w, LOG_BOOT_ACK, 4u, id)) {
++                put_u32(&w, id);
++                end_record(&w);
++            }
++        }
++    }
++    exp_irq_restore(irq);
++}
++
++/* RX 最多32字节/次；过长、内嵌 NUL、非 ASCII 行整体丢弃至 LF。 */
++static void poll_rx(void)
++{
++    unsigned int n;
++    for (n = 0; n < 32u; ++n) {
++        uint8_t c;
++        if (Xil_In32(LOG_UART_SR) & LOG_RX_EMPTY)
++            break;
++        c = (uint8_t)Xil_In32(LOG_UART_FIFO);
++        if (c == '\n') {
++            if (!s_rx_discard) {
++                if (s_rx_len && s_rx[s_rx_len - 1u] == '\r')
++                    --s_rx_len;
++                s_rx[s_rx_len] = '\0';
++                handle_command();
++            }
++            s_rx_len = 0u;
++            s_rx_discard = 0u;
++        } else if (!s_rx_discard) {
++            if ((c < 32u && c != '\r') || c > 126u ||
++                s_rx_len >= sizeof(s_rx) - 1u)
++                s_rx_discard = 1u;
++            else
++                s_rx[s_rx_len++] = (char)c;
++        }
++    }
++}
++
++/* 非阻塞主循环服务。now_us 为单调运行时间；时钟回退时立即重发快照。 */
++void exp_log_poll(uint64_t now_us)
++{
++    unsigned int n;
++    log_writer_t w;
++    uint32_t irq = exp_irq_save();
++    int initialized = s_initialized;
++    exp_irq_restore(irq);
++    if (!initialized)
++        return;
++    poll_rx();
++    irq = exp_irq_save();
++    flush_text();
++    if (!g_boot_id && (!s_hello_sent || now_us < s_last_hello ||
++                      now_us - s_last_hello >= LOG_PERIOD_US)) {
++        s_last_hello = now_us;
++        s_hello_sent = 1u;
++        /* HELLO: u16 node,u64 uptime,u8 ready,u8 enable,配置20B =32B。 */
++        if (begin_record(&w, LOG_HELLO, 32u, g_boot_id)) {
++            put_u16(&w, s_node_addr); put_u64(&w, now_us);
++            put_u8(&w, (uint8_t)(g_boot_id != 0u));
++            put_u8(&w, (uint8_t)(g_exp_log_enable != 0u));
++            put_config(&w);
++            end_record(&w);
++        }
++    }
++    if (!s_status_sent || now_us < s_last_status ||
++        now_us - s_last_status >= LOG_PERIOD_US) {
++        s_last_status = now_us;
++        s_status_sent = 1u;
++        if (begin_record(&w, LOG_STATUS, 60u, g_boot_id)) {
++            put_u64(&w, now_us);
++            put_u32(&w, s_drops); put_u32(&w, s_highwater);
++            put_u32(&w, s_used); put_u32(&w, s_invalid);
++            put_u32(&w, s_unmatched); put_u32(&w, s_duplicate);
++            put_u8(&w, (uint8_t)(g_exp_log_enable != 0u));
++            put_u8(&w, (uint8_t)(g_boot_id != 0u));
++            put_u16(&w, s_node_addr);
++            put_config(&w);
++            put_u32(&w, bs_group_duplicate_config_count());
++            end_record(&w);
++        }
++    }
++    exp_irq_restore(irq);
++    /* 逐字节恢复 IRQ，避免64字节预算变成长临界区。 */
++    for (n = 0; n < 64u; ++n) {
++        int sent = 0;
++        irq = exp_irq_save();
++        if (s_used && !(Xil_In32(LOG_UART_SR) & LOG_TX_FULL)) {
++            Xil_Out32(LOG_UART_FIFO, s_ring[s_tail]);
++            s_tail = (s_tail + 1u) & LOG_RING_MASK;
++            --s_used;
++            sent = 1;
++        }
++        exp_irq_restore(irq);
++        if (!sent)
++            break;
++    }
++}
+--- a/vitis/Node/src/img_opt.c
++++ b/vitis/Node/src/img_opt.c
+@@ -1,6 +1,10 @@
+ #include "../inc/img_opt.h"
++#include "../inc/axi_timer.h"
++#include "../inc/exp_irq.h"
++#include "../inc/exp_log.h"
+ #include "xil_io.h"
+ #include <string.h>
++#include <math.h>
+ 
+ #define REG_CTRL       0x000
+ #define REG_STATUS     0x004
+@@ -16,12 +20,11 @@
+ #define REG_MAX_STEP   0x038
+ #define REG_PIVOT      0x03C
+ #define REG_STOP       0x040
++#define REG_INV_DT     0x044
++#define REG_BS_US      0x050
++#define REG_BS_UWB     0x070
+ #define REG_EST_X      0x090
+ #define REG_EST_Y      0x094
+-
+-#define REG_BS_US      0x050
+-#define REG_BS_UWB     0x070
+-
+ #define REG_VEL_XY     0x100
+ #define REG_VEL_VAL    0x200
+ #define REG_US_XY      0x300
+@@ -29,45 +32,44 @@
+ #define REG_US_TIME    0x700
+ #define REG_UWB_XY     0x900
+ #define REG_UWB_VAL    0xB00
+-
+ #define IMG_CTRL_START 0x1u
+ #define IMG_CTRL_DONE  0x2u
+-
+ #define IMG_DT_SEC     0.02f
+ #define IMG_MAX_ITER   10
+-#define IMG_WIN_LEN    30
+-#define REG_INV_DT     0x044
+ 
+ typedef struct {
+-    uint64_t  ts_us;
+-    float vx,vy;
+-    uint8_t vvx,vvy;
+-
++    uint64_t ts_us;
++    float source_ts_s, vx, vy;
++    uint8_t vvx, vvy;
+     float us[4];
+     uint8_t usv[4];
+-    uint64_t  us_ts_us[4];
+-
++    uint64_t us_ts_us[4], us_isr_ts_us[4];
++    uint32_t us_boot_id[4];
+     float uwb[4];
+     uint8_t uwbv[4];
+-}img_frame_t;
++} img_frame_t;
++
++typedef struct {
++    img_frame_t frames[IMG_WINDOW];
++    uint32_t us_meas_id[IMG_WINDOW][4];
++    uint32_t frame_idx, rev;
++    uint8_t enabled;
++} img_opt_snapshot_t;
+ 
+ static img_frame_t s_win[IMG_WINDOW];
+-static uint32_t    s_frame_idx = 0;
+-static uint8_t     s_use_uwb = 0;
+-static volatile uint32_t   s_rev = 0;        /* 数据版本号，新数据 +1 */
+-static uint32_t            s_last_rev = 0;   /* 已经提交给 RTL 的版本号 */
+-static uint8_t s_have_us = 0;
+-//增加静态开关
+-static volatile uint8_t s_img_enabled = 0;
+-
+-//新增函数
++static uint32_t s_us_meas_id[IMG_WINDOW][4];
++static uint32_t s_frame_idx, s_last_rev, s_solve_id;
++static volatile uint32_t s_rev;
++static volatile uint8_t s_img_enabled;
++static uint8_t s_use_uwb;
++
+ void img_opt_reset_window(void)
+ {
++    uint32_t irq = exp_irq_save();
+     memset(s_win, 0, sizeof(s_win));
+-    s_frame_idx = 0;
+-    s_rev = 0;
+-    s_last_rev = 0;
+-    s_have_us = 0;
++    memset(s_us_meas_id, 0, sizeof(s_us_meas_id));
++    s_frame_idx = s_rev = s_last_rev = 0;
++    exp_irq_restore(irq);
+ }
+ 
+ void img_opt_enable(void)
+@@ -80,8 +82,6 @@
+ {
+     return s_img_enabled;
+ }
+-//新增函数
+-
+ 
+ static inline u32 q16(float v)
+ {
+@@ -92,27 +92,23 @@
+ 
+ void img_opt_init(void)
+ {
+-    memset(s_win,0,sizeof(s_win));
+-    s_frame_idx = 0;
+     s_use_uwb = 0;
+-    s_have_us = 0;
+-
+     s_img_enabled = 0;
+     img_opt_reset_window();
+-
+     Xil_Out32(IMG_OPT_BASE + REG_DT, q16(IMG_DT_SEC));
+-    Xil_Out32(IMG_OPT_BASE + REG_INV_DT,q16(1.0f / IMG_DT_SEC));
+-    Xil_Out32(IMG_OPT_BASE + REG_INIT_X,   q16(-6.6f));    // zuobiaochuzhi
+-    Xil_Out32(IMG_OPT_BASE + REG_INIT_Y,   q16(0.5f));     //
+-    Xil_Out32(IMG_OPT_BASE + REG_USE_UWB,  s_use_uwb);
+-    Xil_Out32(IMG_OPT_BASE + REG_MI,       (IMG_WIN_LEN) | (IMG_MAX_ITER << 5));
+-    Xil_Out32(IMG_OPT_BASE + REG_VCOEFF,   q16(5.0f));
++    Xil_Out32(IMG_OPT_BASE + REG_INV_DT, q16(1.0f / IMG_DT_SEC));
++    Xil_Out32(IMG_OPT_BASE + REG_INIT_X, q16(-6.6f));
++    Xil_Out32(IMG_OPT_BASE + REG_INIT_Y, q16(0.5f));
++    Xil_Out32(IMG_OPT_BASE + REG_USE_UWB, s_use_uwb);
++    Xil_Out32(IMG_OPT_BASE + REG_MI, IMG_WINDOW | (IMG_MAX_ITER << 5));
++    Xil_Out32(IMG_OPT_BASE + REG_VCOEFF, q16(5.0f));
+     Xil_Out32(IMG_OPT_BASE + REG_SIGMA_US, q16(100.0f));
+-    Xil_Out32(IMG_OPT_BASE + REG_SIGMA_UWB,q16(20.0f));
+-    Xil_Out32(IMG_OPT_BASE + REG_LM,       q16(0.05f));
++    Xil_Out32(IMG_OPT_BASE + REG_SIGMA_UWB, q16(20.0f));
++    Xil_Out32(IMG_OPT_BASE + REG_LM, q16(0.05f));
+     Xil_Out32(IMG_OPT_BASE + REG_MAX_STEP, q16(0.35f));
+-    Xil_Out32(IMG_OPT_BASE + REG_PIVOT,    1u);
+-    Xil_Out32(IMG_OPT_BASE + REG_STOP,     q16(0.00000001f));
++    Xil_Out32(IMG_OPT_BASE + REG_PIVOT, 1u);
++    /* Q12 squared-step threshold: 1/4096 = 0.000244140625 m^2. */
++    Xil_Out32(IMG_OPT_BASE + REG_STOP, 1u);
+ }
+ 
+ void img_opt_set_initial(float x, float y)
+@@ -124,7 +120,7 @@
+ void img_opt_set_use_uwb(uint8_t en)
+ {
+     s_use_uwb = en ? 1 : 0;
+-    Xil_Out32(IMG_OPT_BASE + REG_USE_UWB,  s_use_uwb);
++    Xil_Out32(IMG_OPT_BASE + REG_USE_UWB, s_use_uwb);
+ }
+ 
+ void img_opt_set_v_weight(float w)
+@@ -145,188 +141,202 @@
+ void img_opt_set_bs_us(const float bs_xy[8])
+ {
+     for (uint8_t i = 0; i < 8; i++)
+-    {
+         Xil_Out32(IMG_OPT_BASE + REG_BS_US + i * 4, q16(bs_xy[i]));
+-    }
+ }
+ 
+ void img_opt_set_bs_uwb(const float bs_xy[8])
+ {
+     for (uint8_t i = 0; i < 8; i++)
+-    {
+         Xil_Out32(IMG_OPT_BASE + REG_BS_UWB + i * 4, q16(bs_xy[i]));
+-    }
+-}
+-
+-void img_opt_update_vel(uint64_t ts_us, float vx, float vy)
+-{
+-    if (!s_img_enabled)
+-        return;
+-
+-    img_frame_t *f = &s_win[s_frame_idx % IMG_WINDOW];
+-
++}
++
++void img_opt_update_vel(uint64_t ts_us, float source_ts_s, float vx, float vy)
++{
++    if (!s_img_enabled) return;
++    uint32_t index = s_frame_idx % IMG_WINDOW;
++    img_frame_t *f = &s_win[index];
+     memset(f, 0, sizeof(*f));
++    memset(s_us_meas_id[index], 0, sizeof(s_us_meas_id[index]));
+     f->ts_us = ts_us;
++    f->source_ts_s = source_ts_s;
+     f->vx = vx;
+     f->vy = vy;
+-    f->vvx = 1;
+-    f->vvy = 1;
+-
++    f->vvx = f->vvy = 1;
+     s_frame_idx++;
+     s_rev++;
+ }
+-void img_opt_set_us(uint8_t bs_idx,float dist_m, uint64_t ts_us,uint8_t valid)
+-{
+-    if (!s_img_enabled)
+-        return;
+-
+-    img_frame_t *f;
+-
+-    if (bs_idx >= 4) return;
+-    if (s_frame_idx == 0) return;
+-
+-    f = &s_win[(s_frame_idx - 1) % IMG_WINDOW];
+-
+-    f->us[bs_idx] = dist_m;
+-    f->usv[bs_idx] = valid ? 1 : 0;
+-    f->us_ts_us[bs_idx] = valid ? ts_us : 0;
+-
++
++void img_opt_set_us(uint8_t bs_idx, float dist_m, uint64_t ts_us,
++                    uint64_t isr_ts_us, uint32_t meas_boot_id,
++                    uint32_t meas_id, uint8_t valid)
++{
++    uint32_t irq = exp_irq_save();
++    if (s_img_enabled && bs_idx < 4 && s_frame_idx != 0) {
++        uint32_t index = (s_frame_idx - 1) % IMG_WINDOW;
++        img_frame_t *f = &s_win[index];
++        f->us[bs_idx] = dist_m;
++        f->usv[bs_idx] = valid ? 1 : 0;
++        f->us_ts_us[bs_idx] = valid ? ts_us : 0;
++        f->us_isr_ts_us[bs_idx] = isr_ts_us;
++        f->us_boot_id[bs_idx] = meas_boot_id;
++        s_us_meas_id[index][bs_idx] = meas_id;
++        s_rev++;
++    }
++    exp_irq_restore(irq);
++}
++
++void img_opt_set_uwb(uint8_t bs_idx, float dist_m, uint8_t valid)
++{
++    if (!s_img_enabled || bs_idx >= 4 || s_frame_idx == 0) return;
++    img_frame_t *f = &s_win[(s_frame_idx - 1) % IMG_WINDOW];
++    f->uwb[bs_idx] = dist_m;
++    f->uwbv[bs_idx] = valid ? 1 : 0;
+     s_rev++;
+-    if (valid) s_have_us = 1;
+-}
+-
+-void img_opt_set_uwb(uint8_t bs_idx, float dist_m, uint8_t valid)
+-{
+-    if (!s_img_enabled)
+-        return;
+-
+-    img_frame_t *f;
+-
+-    if (bs_idx >= 4)
+-        return;
+-    if (s_frame_idx == 0)
+-        return;
+-
+-    f = &s_win[(s_frame_idx - 1) % IMG_WINDOW];
+-    f->uwb[bs_idx]  = dist_m;
+-    f->uwbv[bs_idx] = valid ? 1u : 0u;
+-    s_rev++;
+-}
+-
+-bool img_opt_submit(float *est_x, float *est_y)
+-{
+-    if (!s_img_enabled)
+-        return false;
+-
+-    uint32_t ws = (s_frame_idx < IMG_WINDOW) ? s_frame_idx : IMG_WINDOW;
+-    uint32_t start;
+-    uint32_t timeout;
+-    uint32_t rev;
+-
+-    if(ws == 0)
+-        return false;
+-
+-//     if (!s_have_us) {
+-//     static uint32_t no_us_cnt = 0;
+-//     if ((no_us_cnt++ % 200) == 0)
+-//         printf("WAIT_US frame=%lu\n",
+-//                (unsigned long)s_frame_idx);
+-//     return false;
+-// }
+-//     //等待超声数据到来
+-//     if (!s_have_us)
+-//         return false;
+-    
+-    /* 没有新数据就不重复启动 RTL */
+-    if (s_rev == s_last_rev)
+-        return false;
+-
+-    /* 当前窗口至少要有超声或UWB锚点，否则纯IMU会飘 */
+-    uint32_t has_anchor = 0;
++}
++
++img_opt_result_t img_opt_submit_ex(void)
++{
++    /* Static storage avoids exhausting the 8 KiB application stack. */
++    static img_opt_snapshot_t snapshot;
++    img_opt_result_t result = {0};
++    exp_solve_record_t record = {0};
++    uint32_t irq, ws, start, timeout, previous_done;
++    uint16_t ref_index = 0;
++    result.solve_id = ++s_solve_id;
++    result.reason = OPT_FAIL_DISABLED;
++    result.x = result.y = NAN;
++    record.solve_id = result.solve_id;
++    record.config_ver = EXP_CONFIG_VER;
++
++    irq = exp_irq_save();
++    memcpy(snapshot.frames, s_win, sizeof(s_win));
++    memcpy(snapshot.us_meas_id, s_us_meas_id, sizeof(s_us_meas_id));
++    snapshot.frame_idx = s_frame_idx;
++    snapshot.rev = s_rev;
++    snapshot.enabled = s_img_enabled;
++    record.solve_ts_us = timestamp_now_us();
++    exp_irq_restore(irq);
++
++    ws = snapshot.frame_idx < IMG_WINDOW ? snapshot.frame_idx : IMG_WINDOW;
++    start = snapshot.frame_idx - ws;
++    record.win_rev = snapshot.rev;
++    record.win_imu_count = (uint8_t)ws;
+     for (uint32_t n = 0; n < ws; n++) {
+-        const img_frame_t *f = &s_win[(s_frame_idx - ws + n) % IMG_WINDOW];
++        const img_frame_t *f = &snapshot.frames[(start + n) % IMG_WINDOW];
+         for (uint8_t a = 0; a < 4; a++) {
+-            if (f->usv[a] || f->uwbv[a]) {
+-                has_anchor = 1;
+-                break;
++            if (f->usv[a]) {
++                record.win_us_valid_cnt++;
++                record.active_us_mask |= (uint8_t)(1u << a);
+             }
++            if (f->uwbv[a]) record.win_uwb_valid_cnt++;
+         }
+-        if (has_anchor)
+-            break;
+-    }
+-
+-    if (!has_anchor)
+-        return false;
+-
+-
+-    rev = s_rev;   /* 快照：RTL 运行期间新到的数据会再触发一次 */
+-    start = s_frame_idx - ws;
+-
+-    for(uint32_t n=0; n<ws ; n++){
+-        const img_frame_t *f = &s_win[(start + n) % IMG_WINDOW];
+-
+-        Xil_Out32(IMG_OPT_BASE + REG_VEL_XY + (n*2+0)*4,q16(f->vx));
+-        Xil_Out32(IMG_OPT_BASE + REG_VEL_XY + (n*2+1)*4,q16(f->vy));
+-        Xil_Out32(IMG_OPT_BASE + REG_VEL_VAL + (n*2+0)*4, f->vvx);
++    }
++    if (!snapshot.enabled) goto finished;
++    if (ws == 0) {
++        result.reason = OPT_FAIL_EMPTY_WIN;
++        goto finished;
++    }
++    if (snapshot.rev == s_last_rev) {
++        result.reason = OPT_FAIL_NO_NEW_REV;
++        goto finished;
++    }
++    if (record.win_us_valid_cnt == 0 && record.win_uwb_valid_cnt == 0) {
++        result.reason = OPT_FAIL_NO_ANCHOR;
++        goto finished;
++    }
++
++    for (uint32_t n = 0; n < ws; n++) {
++        uint32_t index = (start + n) % IMG_WINDOW;
++        const img_frame_t *f = &snapshot.frames[index];
++        Xil_Out32(IMG_OPT_BASE + REG_VEL_XY + (n*2)*4, q16(f->vx));
++        Xil_Out32(IMG_OPT_BASE + REG_VEL_XY + (n*2+1)*4, q16(f->vy));
++        Xil_Out32(IMG_OPT_BASE + REG_VEL_VAL + (n*2)*4, f->vvx);
+         Xil_Out32(IMG_OPT_BASE + REG_VEL_VAL + (n*2+1)*4, f->vvy);
+-
+-        for (int a = 0; a < 4; a++) {
++        for (uint8_t a = 0; a < 4; a++) {
+             float rel = 0.0f;
+-            
+-            Xil_Out32(IMG_OPT_BASE + REG_US_XY + (n*4+a)*4, q16(f->us[a]));
+-            Xil_Out32(IMG_OPT_BASE + REG_US_VAL + (n*4+a)*4, f->usv[a]);
+-
+-            if(f->usv[a] == 1){//超声数据有效
+-                if(n>0){
+-                    const img_frame_t *prev = &s_win[(start + n-1) % IMG_WINDOW];
+-                    float dt =(float)((int64_t)f->ts_us -(int64_t)prev->ts_us) / 1000000.0f;
+-
+-                    if(dt<=0.0f)
+-                        dt=IMG_DT_SEC;
+-                    
+-                    int64_t diff_us =(int64_t)f->us_ts_us[a] -(int64_t)prev->ts_us;
+-
+-                    rel = (float)diff_us / 1000000.0f;
+-
++            if (f->usv[a] == 1) {
++                if (n > 0) {
++                    const img_frame_t *prev = &snapshot.frames[(start+n-1) % IMG_WINDOW];
++                    float dt = (float)((int64_t)f->ts_us - (int64_t)prev->ts_us) / 1000000.0f;
++                    if (dt <= 0.0f) dt = IMG_DT_SEC;
++                    rel = (float)((int64_t)f->us_ts_us[a] - (int64_t)prev->ts_us) / 1000000.0f;
+                     if (rel < 0.0f) rel = 0.0f;
+-                    if (rel > dt)   rel = dt;
+-
+-                }else{
++                    if (rel > dt) rel = dt;
++                } else {
+                     rel = IMG_DT_SEC;
+                 }
+             }
+-            Xil_Out32(IMG_OPT_BASE + REG_US_TIME + (n*4+a)*4, q16(rel));
+-            Xil_Out32(IMG_OPT_BASE + REG_UWB_XY  + (n*4+a)*4, q16(f->uwb[a]));
++            u32 distance_q = q16(f->us[a]);
++            u32 rel_q = q16(rel);
++            Xil_Out32(IMG_OPT_BASE + REG_US_XY + (n*4+a)*4, distance_q);
++            Xil_Out32(IMG_OPT_BASE + REG_US_VAL + (n*4+a)*4, f->usv[a]);
++            Xil_Out32(IMG_OPT_BASE + REG_US_TIME + (n*4+a)*4, rel_q);
++            Xil_Out32(IMG_OPT_BASE + REG_UWB_XY + (n*4+a)*4, q16(f->uwb[a]));
+             Xil_Out32(IMG_OPT_BASE + REG_UWB_VAL + (n*4+a)*4, f->uwbv[a]);
+-
++            if (f->usv[a]) {
++                exp_used_ref_t ref = {0};
++                ref.solve_id = result.solve_id;
++                ref.ref_index = ref_index++;
++                ref.ref_count = record.win_us_valid_cnt;
++                ref.frame_idx = start + n;
++                ref.window_idx = (uint8_t)n;
++                ref.bs_idx = a;
++                ref.meas_boot_id = f->us_boot_id[a];
++                ref.meas_id = snapshot.us_meas_id[index][a];
++                ref.dxy_m = f->us[a];
++                ref.us_ts_us = f->us_ts_us[a];
++                ref.isr_ts_us = f->us_isr_ts_us[a];
++                ref.imu_ts_us = f->ts_us;
++                ref.imu_source_ts_s = f->source_ts_s;
++                ref.dxy_q12 = (int32_t)distance_q;
++                ref.rel_q12 = (int32_t)rel_q;
++                exp_log_used_ref(&ref);
++            }
+         }
+     }
+-    /* 每次提交前，把实际窗口大小同步给 RTL，避免前几帧用旧槽位 */
+     Xil_Out32(IMG_OPT_BASE + REG_MI, ws | (IMG_MAX_ITER << 5));
+-
++    previous_done = Xil_In32(IMG_OPT_BASE + REG_CTRL) & IMG_CTRL_DONE;
+     Xil_Out32(IMG_OPT_BASE + REG_CTRL, IMG_CTRL_START);
+-
+     timeout = 3000000;
+-
+-    while((Xil_In32(IMG_OPT_BASE + REG_CTRL) & IMG_CTRL_DONE) == 0){
+-        if(--timeout == 0)
+-            return false;
+-    }
+-    s_last_rev = rev;   /* 本次窗口已提交 */
+-
+-    if (est_x)
+-        *est_x = ((float)(s32)Xil_In32(IMG_OPT_BASE + REG_EST_X)) / 4096.0f;
+-    if (est_y)
+-        *est_y = ((float)(s32)Xil_In32(IMG_OPT_BASE + REG_EST_Y)) / 4096.0f;
+-
+-    return true;
+-
+-
+-}
+-
++    result.reason = OPT_FAIL_PL_TIMEOUT;
++    /* Old bitstreams clear the previous DONE only after loading the window. */
++    while (previous_done && (Xil_In32(IMG_OPT_BASE + REG_CTRL) & IMG_CTRL_DONE)) {
++        if (--timeout == 0) goto read_failure_status;
++    }
++    while ((Xil_In32(IMG_OPT_BASE + REG_CTRL) & IMG_CTRL_DONE) == 0) {
++        if (--timeout == 0) goto read_failure_status;
++    }
++    s_last_rev = snapshot.rev;
++    result.pl_status_raw = Xil_In32(IMG_OPT_BASE + REG_STATUS);
++    result.x = (float)(s32)Xil_In32(IMG_OPT_BASE + REG_EST_X) / 4096.0f;
++    result.y = (float)(s32)Xil_In32(IMG_OPT_BASE + REG_EST_Y) / 4096.0f;
++    result.iter_used = (uint8_t)(result.pl_status_raw >> IMG_STATUS_ITER_SHIFT);
++    if ((result.pl_status_raw & IMG_STATUS_VERSION_MASK) != IMG_STATUS_VERSION_V1) {
++        result.reason = OPT_FAIL_PL_STATUS_UNSUPPORTED;
++        result.iter_used = (uint8_t)result.pl_status_raw;
++    } else if ((result.pl_status_raw & IMG_STATUS_SOLVER_FAIL) ||
++               !isfinite(result.x) || !isfinite(result.y)) {
++        result.reason = OPT_FAIL_PL_NUMERICAL;
++    } else if (!(result.pl_status_raw & IMG_STATUS_CONVERGED)) {
++        result.reason = OPT_FAIL_NOT_CONVERGED;
++    } else if (!(result.pl_status_raw & IMG_STATUS_EST_VALID)) {
++        result.reason = OPT_FAIL_PL_NUMERICAL;
++    } else {
++        result.reason = OPT_OK;
++        result.output_valid = 1;
++    }
++    goto finished;
++read_failure_status:
++    result.pl_status_raw = Xil_In32(IMG_OPT_BASE + REG_STATUS);
++finished:
++    record.success = result.output_valid;
++    record.reason_code = (uint8_t)result.reason;
++    record.pl_status_raw = result.pl_status_raw;
++    exp_log_solve(&record);
++    return result;
++}
+ 
+ uint32_t img_opt_frame_count(void)
+ {
+     return s_frame_idx;
+ }
+-
+--- a/vitis/Node/src/imu_csv.c
++++ b/vitis/Node/src/imu_csv.c
+@@ -245,7 +245,7 @@
+     uint64_t t_us = timestamp_now_us();
+ 
+     /* 先新开一帧，再把 UWB 写到这一帧 */
+-    img_opt_update_vel(t_us, vx, vy);
++    img_opt_update_vel(t_us, f[0], vx, vy);
+     feed_uwb_from_line(f);
+ }
+ 
+--- a/vitis/Node/src/join_fsm.c
++++ b/vitis/Node/src/join_fsm.c
+@@ -181,9 +181,6 @@
+     {
+         s_post_join_sync_done = 1;
+ 
+-        /* NEW: create the boot/session ID only after the first post-join
+-         * synchronized timestamp.  Measurements are gated until this point. */
+-        wave_stream_init(lora_config.address, remote_us);
+         img_opt_enable();
+ 
+         xil_printf("[join_fsm/node] graph optimization enabled after post-join time sync\r\n");
+--- a/vitis/Node/src/main.c
++++ b/vitis/Node/src/main.c
+@@ -15,9 +15,10 @@
+ #include "../inc/distance_calculator.h"
+ #include "../inc/img_opt.h"
+ #include "../inc/bram.h"
+-#include "../inc/us_locator.h"
+-#include "../inc/wave_stream.h" // NEW
++#include "../inc/us_locator.h"
++#include "../inc/wave_stream.h" // NEW
+ #include "../inc/imu_csv.h"
++#include "../inc/exp_log.h"
+ #include "../inc/axi_timer.h"
+ #include "../inc/uartlite_pl_intr.h"
+ //全局外设实例
+@@ -60,7 +61,6 @@
+ //
+ static void lora_config_test();
+ static uint32_t get_now_ms(void);
+-static float s_last_us_ts = -1.0f;
+ 
+ int main()
+ {
+@@ -69,6 +69,7 @@
+     //uart初始化
+     uart0_init(&uart0_ps);
+     uart0_intr_init(&intc,&uart0_ps);
++    exp_log_init(lora_config.address);
+ 
+     //LORA 初始化
+     Lora_init(&xgpio_ps);
+@@ -84,9 +85,6 @@
+     //超声测距参数初始化
+     init_default_params(&params);
+ 
+-    //bram中断初始化
+-    bram_intr_init(&intc);
+-
+     //img_opt初始化
+     img_opt_init();
+ 
+@@ -101,9 +99,10 @@
+     //定时器初始化
+     xTmrCtr_Init(&Timer);
+     timer_intr_Init(&intc, &Timer);
+-    apply_unix_us(1766043855734802);
+-    /* NEW: transport only observes existing measurement results. */
+-    wave_stream_init(lora_config.address, timestamp_now_us());
++    apply_unix_us(1766043855734802);
++    /* NEW: transport only observes existing measurement results. */
++    wave_stream_init(lora_config.address, timestamp_now_us());
++    bram_intr_init(&intc);
+     // 打印：RTC 初始时间标签
+     xil_printf("RTC Initial Time: ");
+     rtc_print();
+@@ -146,17 +145,16 @@
+             flag_rece      = 0;
+             uart0_totalnum = 0;
+         }
+-        //入网状态机超时处理
+-        join_fsm_tick(get_now_ms());
+-
+-        /* NEW: one rate-limited waveform packet at a time; UART priority
+-         * packets generated by bram_read_process are always queued first. */
+-        wave_stream_poll(timestamp_now_us());
++        //入网状态机超时处理
++        join_fsm_tick(get_now_ms());
++
++        /* NEW: one rate-limited waveform packet at a time; UART priority
++         * packets generated by bram_read_process are always queued first. */
++        wave_stream_poll(timestamp_now_us());
++        exp_log_poll(timestamp_now_us());
+ 
+         extern float g_imu_vx;
+         extern float g_imu_vy;
+-        float est_x = 0.0f;
+-        float est_y = 0.0f;
+ 
+ 
+         static uint32_t last_report_ms = 0;
+@@ -256,12 +254,26 @@
+ 
+     // /* 0~19: 坐标 */
+     if (slot < 50u) {
++        static uint64_t last_attempt_us;
++        uint64_t attempt_us = timestamp_now_us();
++        if (g_imu_ts < s_last_coord_ts) s_last_coord_ts = g_imu_ts - 0.1f;
+         if (g_imu_ts - s_last_coord_ts >= 0.1f &&
+-            img_opt_submit(&est_x, &est_y)) {
+-
+-            lora_send_coord_report(lora_config.address,
+-                                   est_x, est_y, 0.0f, 0x03);
+-            s_last_coord_ts = g_imu_ts;
++            attempt_us - last_attempt_us >= 100000u) {
++            last_attempt_us = attempt_us;
++            img_opt_result_t result = img_opt_submit_ex();
++            exp_pos_record_t position = {0};
++            position.solve_id = result.solve_id;
++            position.pos_ts_us = timestamp_now_us();
++            position.x_m = result.x;
++            position.y_m = result.y;
++            position.output_valid = result.output_valid;
++            position.output_type = result.output_valid ? EXP_POS_VALID_ABS : EXP_POS_INVALID;
++            exp_log_pos(&position);
++            if (result.output_valid) {
++                lora_send_coord_report(lora_config.address,
++                                      result.x, result.y, 0.0f, 0x03);
++                s_last_coord_ts = g_imu_ts;
++            }
+         }
+     }
+ 
+@@ -307,22 +319,19 @@
+     // }
+     // /* 80~99: 超声，500ms 上报一次最新值 */
+     else if (slot >= 50u && slot < 100u) {
+-        if (g_imu_ts - s_last_us_ts >= 0.2f) {
++        static uint64_t last_tof_report_us;
++        uint64_t report_us = timestamp_now_us();
++        if (report_us - last_tof_report_us >= 200000u) {
+             for (uint8_t a = 0; a < 4; a++) {
+-                if (!g_us_latest_valid[a])
+-                    continue;
+-
+-                const BsEntry *bs = bs_group_get(a);
+-                if (!bs)
+-                    continue;
+-
+-                lora_send_raw_tof(lora_config.address,
+-                                  bs->addr,
+-                                  g_us_latest_tof_ms[a],
+-                                  a,
+-                                  (uint8_t)(1u << a));
++                us_latest_measurement_t *latest = &g_us_latest[a];
++                if (latest->reported_flag || latest->meas_id == 0) continue;
++                latest->reported_flag = 1;
++                if (!latest->tof_valid || !img_opt_is_enabled()) continue;
++                lora_send_raw_tof(lora_config.address, latest->bs_addr,
++                                  latest->tof_ms, a,
++                                  latest->hdist_valid ? (uint8_t)(1u << a) : 0u);
+             }
+-            s_last_us_ts = g_imu_ts;
++            last_tof_report_us = report_us;
+         }
+     }
+ 
+--- a/vitis/Node/src/sound_speed.c
++++ b/vitis/Node/src/sound_speed.c
+@@ -15,6 +15,7 @@
+ } s_speeds[BS_GROUP_SIZE];
+ 
+ static uint8_t s_count = 0;
++static volatile uint32_t s_invalid_slot_count, s_unmatched_slot_count, s_duplicate_slot_count;
+ 
+ /* ================================================================
+  * 接口实现
+@@ -86,20 +87,35 @@
+ uint16_t sound_measure_get_sender_by_slot(uint8_t current_acoustic_slot)
+ {
+     if (current_acoustic_slot >= ACOUSTIC_SLOT_COUNT) {
+-        // 无效时隙,回退到服务组第一个bs
+-        const BsEntry *bs = bs_group_get(0);
+-        return bs ? bs->addr : 0;
++        s_invalid_slot_count++;
++        return 0;
+     }
+ 
++    uint16_t sender = 0;
++    uint8_t matches = 0;
+     uint8_t count = bs_group_get_count();
+     for (uint8_t i = 0; i < count; i++) {
+         const BsEntry *bs = bs_group_get(i);
+         if (bs && bs->acoustic_slot == current_acoustic_slot) {
+-            return bs->addr;     // 找到匹配的bs
++            sender = bs->addr;
++            matches++;
+         }
+     }
++    if (matches > 1) {
++        s_duplicate_slot_count++;
++        return 0;
++    }
++    if (matches == 0 || sender == 0) {
++        s_unmatched_slot_count++;
++        return 0;
++    }
++    return sender;
++}
+ 
+-    // 未找到匹配,回退第一个
+-    const BsEntry *bs = bs_group_get(0);
+-    return bs ? bs->addr : 0;
++void sound_measure_get_map_counts(uint32_t *invalid, uint32_t *unmatched,
++                                  uint32_t *duplicate)
++{
++    *invalid = s_invalid_slot_count;
++    *unmatched = s_unmatched_slot_count;
++    *duplicate = s_duplicate_slot_count;
+ }
+--- a/vitis/Node/src/us_locator.c
++++ b/vitis/Node/src/us_locator.c
+@@ -17,6 +17,9 @@
+ #include "xil_printf.h"
+ #include <string.h>
+ #include <stdio.h>
++#include <math.h>
++#include "../inc/sound_speed.h"
++#include "../inc/axi_timer.h"
+ /* ================================================================
+  * 内部状态
+  * ================================================================ */
+@@ -30,8 +33,7 @@
+ 
+ static UsLsStat  s_stat = {0};
+ 
+-float   g_us_latest_tof_ms[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+-uint8_t g_us_latest_valid[4]  = {0, 0, 0, 0};
++us_latest_measurement_t g_us_latest[4];
+ 
+ extern LoraConfig lora_config;
+ /* ================================================================
+@@ -75,6 +77,7 @@
+ 
+ void us_locator_init(void)
+ {
++    memset(g_us_latest, 0, sizeof(g_us_latest));
+     memset(s_slots, 0, sizeof(s_slots));
+     s_valid_mask = 0;
+     s_all_valid  = 0;
+@@ -94,52 +97,65 @@
+  * tof_ms   : 飞行时间,单位ms
+  * timestamp: 当前时间戳(秒内ms,用于记录本组时间)
+  */
+-void us_locator_on_tof(uint16_t bs_addr,float tof_ms,uint64_t timestamp_us)
++void us_locator_on_tof(const WaveMeasurementIdentity *identity, float tof_ms,
++                       uint64_t timestamp_us, exp_meas_record_t *record)
+ {
+-    if (!img_opt_is_enabled())
+-        return;
+-    // 查找该bs在 bs_group 中的编号(0~3)
+-    uint8_t cnt = bs_group_get_count();
+-    uint8_t found_idx = 0xFF;
++    memset(record, 0, sizeof(*record));
++    record->boot_id = identity->boot_id;
++    record->meas_id = identity->measurement_id;
++    record->slot_id = identity->acoustic_slot;
++    record->bs_addr = identity->bs_addr;
++    record->bs_idx = -1;
++    record->isr_ts_us = identity->device_tick_us;
++    record->tof_ms = tof_ms;
++    record->tof_valid = isfinite(tof_ms) && tof_ms > 0.0f;
++    record->sound_speed_mps = record->d3d_m = record->dxy_m = NAN;
++    record->z_tag_m = Z_TAG;
++    record->status_code = EXP_MEAS_INVALID_SLOT_MAP;
++    if (identity->bs_addr == 0) goto finished;
+ 
+-    for (uint8_t i = 0; i < cnt; i++)
+-    {
++    record->status_code = EXP_MEAS_UNKNOWN_BS;
++    uint8_t count = bs_group_get_count();
++    for (uint8_t i = 0; i < count && i < 4; i++) {
+         const BsEntry *bs = bs_group_get(i);
+-        if (bs && bs->addr == bs_addr)
+-        {
+-            found_idx = i;
++        if (bs && bs->addr == identity->bs_addr) {
++            record->bs_idx = (int8_t)i;
++            us_ls_set_anchor_full(i, bs->x, bs->y, bs->z, bs->addr);
+             break;
+         }
+     }
++    if (record->bs_idx < 0) goto finished;
+ 
+-    if (found_idx == 0xFF)
+-    {
+-        // 打印：未知基站，忽略
+-        xil_printf("[us_locator] unknown bs 0x%04X, ignore\r\n", bs_addr);
+-        // lora_send_raw_tof(lora_config.address, bs_addr, tof_ms,
+-        //                   0xFF, s_valid_mask); 
+-        return;
++    uint8_t index = (uint8_t)record->bs_idx;
++    record->sound_speed_mps = sound_speed_get(identity->bs_addr);
++    record->d3d_m = record->tof_valid ?
++        record->sound_speed_mps * tof_ms / 1000.0f : NAN;
++    record->dxy_m = us_tof_to_hdist_m(index, tof_ms);
++    record->hdist_valid = record->dxy_m > 0.0f;
++    record->status_code = !record->tof_valid ? EXP_MEAS_NO_PEAK :
++        !record->hdist_valid ? EXP_MEAS_HDIST_INVALID :
++        !img_opt_is_enabled() ? EXP_MEAS_OPT_DISABLED : EXP_MEAS_OK;
++
++    us_latest_measurement_t *latest = &g_us_latest[index];
++    latest->boot_id = identity->boot_id;
++    latest->meas_id = identity->measurement_id;
++    latest->rx_ts_us = identity->device_tick_us;
++    latest->bs_addr = identity->bs_addr;
++    latest->tof_ms = tof_ms;
++    latest->dxy_m = record->dxy_m;
++    latest->tof_valid = record->tof_valid;
++    latest->hdist_valid = record->hdist_valid;
++    latest->reported_flag = 0;
++
++    if (record->tof_valid && img_opt_is_enabled()) {
++        sync_anchors_from_bs_group();
++        img_opt_set_us(index, record->dxy_m, timestamp_us,
++                       identity->device_tick_us, identity->boot_id,
++                       identity->measurement_id, record->hdist_valid);
+     }
+-    if (!img_opt_is_enabled())
+-        return;
+-        
+-    /* 先用最新 bs_group 同步基站坐标，再换算水平距离 */
+-    sync_anchors_from_bs_group();
+-
+-    /* ToF -> 水平距离 -> 喂给图优化 */
+-    float hdist = us_tof_to_hdist_m(found_idx, tof_ms);
+-    img_opt_set_us(found_idx,
+-               hdist,
+-               timestamp_us,
+-               (hdist > 0.0f) ? 1u : 0u);
+-
+-    if (found_idx < 4) {
+-    g_us_latest_tof_ms[found_idx] = tof_ms;
+-    g_us_latest_valid[found_idx]  = 1;
+-}
+-
+-    // lora_send_raw_tof(lora_config.address, bs_addr, tof_ms,
+-    //               found_idx, (uint8_t)(1u << found_idx));
++finished:
++    record->proc_ts_us = timestamp_now_us();
++    exp_log_meas(record);
+ }
+ 
+ const Position2D *us_locator_get_pos(void)
+--- a/vitis/Node/src/wave_stream.c
++++ b/vitis/Node/src/wave_stream.c
+@@ -2,6 +2,7 @@
+  * PCM is signed 24-bit two's-complement, little-endian, one integer code per
+  * sample (no scaling).  Packing drops only the unused sign-extension byte. */
+ #include "../inc/wave_stream.h"
++#include "../inc/exp_log.h"
+ #include "../inc/uartlite_pl_intr.h"
+ #include "xstatus.h"
+ #include <string.h>
+@@ -36,7 +37,6 @@
+ static uint32_t s_measurement_drop; /* NEW */
+ static uint32_t s_captured;
+ static uint16_t s_node_addr;
+-static uint32_t s_boot_id;
+ static uint64_t s_next_wave_tx_us;
+ static uint64_t s_next_status_us;
+ 
+@@ -80,7 +80,7 @@
+     out[2] = USW2_VERSION; out[3] = type; out[4] = flags;
+     out[5] = USW2_HEADER_SIZE; put16(out + 6, payload_len);
+     put32(out + 8, ++s_packet_seq);
+-    put32(out + 12, id ? id->boot_id : s_boot_id);
++    put32(out + 12, id ? id->boot_id : g_boot_id);
+     put32(out + 16, id ? id->measurement_id : 0u);
+     put64(out + 20, id ? id->device_tick_us : 0u);
+     put16(out + 28, id ? id->node_addr : s_node_addr);
+@@ -107,11 +107,6 @@
+     s_measurement_id = s_packet_seq = 0u;
+     s_capture_drop = s_tx_drop = s_measurement_drop = s_captured = 0u;
+     s_node_addr = node_addr;
+-    /* MODIFIED: no NVM boot counter exists in this design.  The synchronized
+-     * device clock and node address form a best-effort per-boot identifier. */
+-    s_boot_id = (uint32_t)boot_tick_us ^ (uint32_t)(boot_tick_us >> 32)
+-                ^ ((uint32_t)node_addr << 16) ^ 0x55535732u;
+-    if (s_boot_id == 0u) s_boot_id = 1u;
+     s_next_wave_tx_us = boot_tick_us;
+     s_next_status_us = boot_tick_us + 1000000u;
+ }
+@@ -120,7 +115,7 @@
+                                                        uint64_t device_tick_us)
+ {
+     WaveMeasurementIdentity id;
+-    id.boot_id = s_boot_id;
++    id.boot_id = g_boot_id;
+     id.measurement_id = ++s_measurement_id; /* NEW: allocated at BRAM completion. */
+     id.device_tick_us = device_tick_us;
+     id.node_addr = s_node_addr;
+--- /dev/null
++++ b/tools/exp_capture.py
+@@ -0,0 +1,633 @@
++#!/usr/bin/env python3
++# 原始流先于解码保存，boot0 永不追认。
++from __future__ import annotations
++
++import argparse
++import csv
++from contextlib import ExitStack, closing
++from dataclasses import dataclass
++import fcntl
++import json
++import math
++import os
++import sqlite3
++from pathlib import Path
++import struct
++import sys
++import tempfile
++from typing import Any, BinaryIO
++import zlib
++
++MAGIC = b"EXL1"
++VERSION = 1
++MAX_PAYLOAD = 256
++UINT32_MAX = 0xFFFFFFFF
++HEADER = struct.Struct("<4sBBHII")
++CRC = struct.Struct("<I")
++MEAS, SOLVE, USED_REF, POS, STATUS, TEXT, HELLO, BOOT_ACK = range(1, 9)
++
++# 每项为 (struct格式, 字段顺序)。所有单位沿用 exp_log.h，不做二次换算。
++CONFIG_FIELDS = ("config_ver", "sUS", "stopQ12", "Ztag", "window", "maxiter")
++SCHEMAS = {
++    MEAS: (struct.Struct("<IIBHbQQfffffBBB"), (
++        "record_boot_id", "meas_id", "slot_id", "bs_addr", "bs_idx",
++        "isr_ts_us", "proc_ts_us", "tof_ms", "sound_speed_mps", "d3d_m",
++        "dxy_m", "z_tag_m", "status_code", "tof_valid", "hdist_valid")),
++    SOLVE: (struct.Struct("<IQIBHHBBBII"), (
++        "solve_id", "solve_ts_us", "win_rev", "win_imu_count",
++        "win_us_valid_cnt", "win_uwb_valid_cnt", "active_us_mask", "success",
++        "reason_code", "pl_status_raw", "config_ver")),
++    USED_REF: (struct.Struct("<IHHIBBIIfQQQfiiffBB"), (
++        "solve_id", "ref_index", "ref_count", "frame_idx", "window_idx",
++        "bs_idx", "measurement_boot_id", "meas_id", "dxy_m", "us_ts_us", "isr_ts_us", "imu_ts_us",
++        "imu_source_ts_s", "dxy_q12", "rel_q12", "health", "scale", "state", "reject")),
++    POS: (struct.Struct("<IQffBB"), (
++        "solve_id", "pos_ts_us", "x_m", "y_m", "output_valid", "output_type")),
++    STATUS: (struct.Struct("<QIIIIIIBBHIfifHHI"), (
++        "uptime_us", "dropcount", "highwater", "queuebytes", "invalidmap",
++        "unmatched", "duplicatemap", "enable", "bootready", "node_addr"
++    ) + CONFIG_FIELDS + ("config_duplicate_count",)),
++    HELLO: (struct.Struct("<HQBBIfifHH"), (
++        "node_addr", "uptime_us", "bootready", "enable"
++    ) + CONFIG_FIELDS),
++    BOOT_ACK: (struct.Struct("<I"), ("accepted_boot_id",)),
++}
++CSV_NAMES = {MEAS: "meas.csv", SOLVE: "solve.csv", USED_REF: "usedrefs.csv", POS: "pos.csv"}
++COMMON_FIELDS = ("record_seq", "boot_id", "identity_valid")
++
++
++@dataclass(frozen=True)
++class Frame:
++    """CRC 合法帧；fields=None 表示未知类型/载荷格式错，仍保留 payload。"""
++
++    record_type: int
++    record_seq: int
++    boot_id: int
++    payload: bytes
++    fields: dict[str, Any] | None
++
++    @property
++    def identity_valid(self) -> int:
++        """只认本帧非零身份，不借用 ACK 或后续帧给旧数据补身份。"""
++        return int(self.boot_id != 0 and (
++            self.record_type != USED_REF or
++            (self.fields is not None and self.fields["measurement_boot_id"] != 0)))
++
++
++def encode_frame(record_type: int, sequence: int, boot_id: int, payload: bytes) -> bytes:
++    """协议夹具/仿真编码入口；拒绝超长载荷，不依赖任何本机结构体布局。"""
++    if len(payload) > MAX_PAYLOAD:
++        raise ValueError("载荷超过256字节")
++    data = HEADER.pack(MAGIC, VERSION, record_type, len(payload), sequence, boot_id) + payload
++    return data + CRC.pack(zlib.crc32(data) & UINT32_MAX)
++
++
++class Decoder:
++    # 不从首帧序号虚构采集开始前的丢包数。
++
++    def __init__(self) -> None:
++        self.buffer = bytearray()
++        self.last_sequence: int | None = None
++        self.last_boot: int | None = None
++        self.finished = False
++        self.stats = dict.fromkeys((
++            "bytes_received", "discarded_bytes", "frames_ok", "crc_errors",
++            "oversize_lengths", "unsupported_versions", "unknown_types",
++            "schema_errors", "sequence_gaps", "missing_records",
++            "sequence_restarts", "sequence_out_of_order", "duplicate_sequences", "identity_invalid_records",
++            "truncated_frames",
++        ), 0)
++
++    def _discard(self, count: int) -> None:
++        """丢掉同步垃圾；原始文件已先行保存，诊断字节不会从采集中消失。"""
++        self.stats["discarded_bytes"] += count
++        del self.buffer[:count]
++
++    def _sequence(self, sequence: int, boot: int) -> None:
++        if self.last_sequence is not None:
++            if sequence == self.last_sequence:
++                self.stats["duplicate_sequences"] += 1
++            else:
++                missing = (sequence - self.last_sequence - 1) & UINT32_MAX
++                if 0 < missing < 0x80000000:
++                    self.stats["sequence_gaps"] += 1
++                    self.stats["missing_records"] += missing
++                elif missing >= 0x80000000:
++                    self.stats["sequence_restarts"] += 1
++                    self.stats["sequence_out_of_order"] += int(boot == self.last_boot)
++        self.last_sequence = sequence
++        self.last_boot = boot
++
++    def feed(self, data: bytes) -> list[Frame]:
++        """输入任意大小分片，返回本次已完整校验的帧；EOF 应再调用 finish。"""
++        if self.finished:
++            raise RuntimeError("解码器已结束")
++        self.stats["bytes_received"] += len(data)
++        self.buffer.extend(data)
++        return self._drain(final=False)
++
++    def finish(self) -> list[Frame]:
++        """EOF 标记截断，尝试恢复假长帧后仍然完整的帧；可重复调用。"""
++        if self.finished:
++            return []
++        self.finished = True
++        return self._drain(final=True)
++
++    def _drain(self, final: bool) -> list[Frame]:
++        frames = []
++        while self.buffer:
++            start = self.buffer.find(MAGIC)
++            if start < 0:
++                # 非 EOF 时保留最长可能的 magic 前缀，避免跨 read 丢同步字。
++                keep = 0
++                if not final:
++                    for size in range(1, min(3, len(self.buffer)) + 1):
++                        if self.buffer[-size:] == MAGIC[:size]:
++                            keep = size
++                elif any(self.buffer.endswith(MAGIC[:n]) for n in range(1, 4)):
++                    self.stats["truncated_frames"] += 1
++                self._discard(len(self.buffer) - keep)
++                break
++            if start:
++                self._discard(start)
++            if len(self.buffer) < HEADER.size:
++                if final:
++                    self.stats["truncated_frames"] += 1
++                    self._discard(len(self.buffer))
++                break
++            _, version, kind, length, sequence, boot = HEADER.unpack_from(self.buffer)
++            if length > MAX_PAYLOAD:
++                self.stats["oversize_lengths"] += 1
++                self._discard(1)
++                continue
++            if version != VERSION:
++                self.stats["unsupported_versions"] += 1
++                self._discard(1)
++                continue
++            total = HEADER.size + length + CRC.size
++            if len(self.buffer) < total:
++                if not final:
++                    break
++                self.stats["truncated_frames"] += 1
++                self._discard(1)
++                continue
++            expected = CRC.unpack_from(self.buffer, total - CRC.size)[0]
++            actual = zlib.crc32(self.buffer[:total - CRC.size]) & UINT32_MAX
++            if actual != expected:
++                self.stats["crc_errors"] += 1
++                self._discard(1)
++                continue
++            payload = bytes(self.buffer[HEADER.size:total - CRC.size])
++            del self.buffer[:total]
++            self.stats["frames_ok"] += 1
++            self._sequence(sequence, boot)
++            fields = None
++            if kind == TEXT:
++                fields = {"text": payload.decode("utf-8", errors="replace")}
++            elif kind in SCHEMAS:
++                layout, names = SCHEMAS[kind]
++                if len(payload) != layout.size:
++                    self.stats["schema_errors"] += 1
++                else:
++                    fields = dict(zip(names, layout.unpack(payload)))
++                    if ((kind == MEAS and fields["record_boot_id"] != boot) or
++                            (kind == BOOT_ACK and (not boot or fields["accepted_boot_id"] != boot))):
++                        self.stats["schema_errors"] += 1
++                        fields = None
++            else:
++                self.stats["unknown_types"] += 1
++            frame = Frame(kind, sequence, boot, payload, fields)
++            self.stats["identity_invalid_records"] += 1 - frame.identity_valid
++            frames.append(frame)
++        return frames
++
++
++class PersistentCounter:
++    # 独立锁 inode 与持久化先行，防止并发/崩溃重用身份。
++
++    def __init__(self, path: str | Path) -> None:
++        self.path = Path(path).expanduser().absolute()
++        self.lock_path = self.path.with_name(self.path.name + ".lock")
++
++    def allocate(self) -> int:
++        """分配1..UINT32_MAX；允许持久化后、发送前中断所造成的空号。"""
++        lock_fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
++        with os.fdopen(lock_fd, "a+b") as lock:
++            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
++            try:
++                try:
++                    saved = self.path.read_bytes()
++                except FileNotFoundError:
++                    previous = 0
++                else:
++                    digits = saved[:-1] if saved.endswith(b"\n") else saved
++                    if not digits or len(digits) > 10 or any(c < 48 or c > 57 for c in digits):
++                        raise ValueError("持久计数文件损坏，拒绝重新从零分配")
++                    previous = int(digits)
++                    if previous > UINT32_MAX:
++                        raise ValueError("持久计数文件超出 uint32 范围")
++                if previous == UINT32_MAX:
++                    raise OverflowError("boot_id 已耗尽，禁止32位回绕")
++                value = previous + 1
++                fd, temporary = tempfile.mkstemp(prefix=self.path.name + ".", dir=self.path.parent)
++                try:
++                    with os.fdopen(fd, "wb") as out:
++                        out.write(f"{value}\n".encode("ascii"))
++                        out.flush()
++                        os.fsync(out.fileno())
++                    os.replace(temporary, self.path)
++                    # POSIX 本地持久目录：确保新名字/替换也落盘后才发给设备。
++                    directory = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
++                    try:
++                        os.fsync(directory)
++                    finally:
++                        os.close(directory)
++                finally:
++                    if os.path.exists(temporary):
++                        os.unlink(temporary)
++                return value
++            finally:
++                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
++
++
++def log_command(enabled: int) -> bytes:
++    """生成严格的运行期开关命令；不在主机侧删除已排队的记录。"""
++    if enabled not in (0, 1):
++        raise ValueError("日志开关必须为0或1")
++    return f"EXP_LOG {enabled}\n".encode("ascii")
++
++
++class BootHandshake:
++    """HELLO 驱动持久分配，ACK 仅作诊断，不是 boot0 数据的授权映射。"""
++
++    def __init__(self, counter: PersistentCounter) -> None:
++        self.counter = counter
++        self.stats = {"boot_allocations": 0, "boot_acks": 0, "last_ack_boot_id": 0}
++
++    def handle(self, frame: Frame) -> bytes | None:
++        """每条未分配 HELLO 都可产生新号；重复待处理 HELLO 允许造成 gap。"""
++        if frame.fields is None:
++            return None
++        if frame.record_type == HELLO and frame.boot_id == 0 and frame.fields["bootready"] == 0:
++            allocated = self.counter.allocate()
++            self.stats["boot_allocations"] += 1
++            return f"EXP_BOOT {allocated}\n".encode("ascii")
++        if frame.record_type == BOOT_ACK:
++            self.stats["boot_acks"] += 1
++            self.stats["last_ack_boot_id"] = frame.boot_id
++        return None
++
++
++SUBMITTED_REASONS = frozenset((0, 5, 6, 7, 8))
++EARLY_REASONS = frozenset((1, 2, 3, 4))
++TRANSPORT_ERRORS = (
++    "discarded_bytes", "crc_errors", "oversize_lengths", "unsupported_versions",
++    "unknown_types", "schema_errors", "missing_records", "duplicate_sequences",
++    "sequence_out_of_order", "truncated_frames",
++)
++
++
++def validate_capture(output: Path, statistics: dict[str, Any]) -> dict[str, Any]:
++    counts = dict.fromkeys((
++        "solve_groups", "solves_total", "accepted_solves", "rejected_solves",
++        "submitted_solves", "early_solves", "accepted_submitted_solves", "accepted_early_solves",
++        "duplicate_solves", "missing_refs", "duplicate_refs", "invalid_ref_indices",
++        "inconsistent_ref_counts", "ref_count_mismatches", "unexpected_refs",
++        "missing_measurements", "ambiguous_measurements", "duplicate_measurements",
++        "invalid_measurements", "bs_idx_mismatches", "dxy_mismatches",
++        "isr_ts_mismatches", "us_ts_mismatches", "solve_time_mismatches",
++        "identity0_records", "identity0_refs", "missing_pos", "duplicate_pos",
++        "missing_solve_for_refs", "missing_solve_for_pos", "orphan_ref_records",
++        "orphan_pos_records", "unknown_reason_solves", "incomplete_groups",
++        "unreferenced_measurements", "measurement_id_gaps",
++    ), 0)
++    row_counts = {filename: 0 for filename in CSV_NAMES.values()}
++    reasons: dict[str, int] = {}
++    examples = []
++    # 磁盘索引支持任意到达顺序，内存只保留一个 solve 的 u16 引用索引。
++    with tempfile.TemporaryDirectory(prefix="exl1-") as directory, closing(
++            sqlite3.connect(str(Path(directory) / "index.sqlite"))) as db:
++        db.execute("PRAGMA cache_size=-2048")
++        db.execute("PRAGMA temp_store=FILE")
++        db.execute("CREATE TABLE records (kind INTEGER, boot INTEGER, id INTEGER, data TEXT)")
++        db.execute("CREATE TABLE referenced (boot INTEGER, id INTEGER, PRIMARY KEY (boot, id))")
++        for kind, filename in CSV_NAMES.items():
++            with (output / filename).open(newline="", encoding="utf-8") as file:
++                for row in csv.DictReader(file):
++                    row_counts[filename] += 1
++                    boot = int(row["record_boot_id"] if kind == MEAS else row["boot_id"])
++                    identity0 = int(row["boot_id"]) == 0 or (kind == USED_REF and
++                        int(row["measurement_boot_id"]) == 0)
++                    counts["identity0_records"] += int(identity0)
++                    counts["identity0_refs"] += int(identity0 and kind == USED_REF)
++                    identity = int(row["meas_id"] if kind == MEAS else row["solve_id"])
++                    db.execute("INSERT INTO records VALUES (?, ?, ?, ?)",
++                               (kind, boot, identity, json.dumps(row)))
++        db.execute("CREATE INDEX record_key ON records (kind, boot, id)")
++        db.commit()
++        counts["measurement_id_gaps"] = db.execute(
++            "SELECT COALESCE(SUM(hi-lo+1-n), 0) FROM (SELECT MIN(id) lo, MAX(id) hi, "
++            "COUNT(DISTINCT id) n FROM records WHERE kind=? AND boot<>0 GROUP BY boot)",
++            (MEAS,)).fetchone()[0]
++        counts["duplicate_measurements"] = db.execute(
++            "SELECT COALESCE(SUM(n-1), 0) FROM (SELECT COUNT(*) n FROM records "
++            "WHERE kind=? GROUP BY boot, id HAVING COUNT(*)>1)", (MEAS,)).fetchone()[0]
++
++        def rows(kind: int, key: tuple[int, int]):
++            for data, in db.execute("SELECT data FROM records WHERE kind=? AND boot=? AND id=?",
++                                    (kind, *key)):
++                yield json.loads(data)
++
++        def number(kind: int, key: tuple[int, int]) -> int:
++            return db.execute("SELECT COUNT(*) FROM records WHERE kind=? AND boot=? AND id=?",
++                              (kind, *key)).fetchone()[0]
++
++        keys = db.execute("SELECT boot, id FROM records WHERE kind IN (?, ?, ?) GROUP BY boot, id",
++                          (SOLVE, USED_REF, POS))
++        for boot, solve_id in keys:
++            key = (boot, solve_id)
++            counts["solve_groups"] += 1
++            issues: set[str] = set()
++
++            def fail(name: str, amount: int = 1) -> None:
++                if amount:
++                    counts[name] += amount
++                    issues.add(name)
++
++            solve_count, ref_count, pos_count = (number(kind, key) for kind in (SOLVE, USED_REF, POS))
++            solve = next(rows(SOLVE, key), None)
++            submitted = solve is not None and int(solve["reason_code"]) in SUBMITTED_REASONS
++            early = solve is not None and int(solve["reason_code"]) in EARLY_REASONS
++            expected = int(solve["win_us_valid_cnt"]) if submitted else 0
++            if not boot:
++                issues.add("identity0")
++            if solve is None:
++                if ref_count:
++                    fail("missing_solve_for_refs")
++                    fail("orphan_ref_records", ref_count)
++                if pos_count:
++                    fail("missing_solve_for_pos")
++                    fail("orphan_pos_records", pos_count)
++            else:
++                counts["solves_total"] += 1
++                counts["submitted_solves"] += int(submitted)
++                counts["early_solves"] += int(early)
++                fail("duplicate_solves", solve_count - 1)
++                if not submitted and not early:
++                    fail("unknown_reason_solves")
++                if early:
++                    fail("unexpected_refs", ref_count)
++                if not pos_count:
++                    fail("missing_pos")
++            fail("duplicate_pos", max(0, pos_count - 1))
++            if not solve_count or not pos_count:
++                counts["incomplete_groups"] += 1
++
++            seen: set[int] = set()
++            declared: set[int] = set()
++            for ref in rows(USED_REF, key):
++                index, total = int(ref["ref_index"]), int(ref["ref_count"])
++                if index in seen:
++                    fail("duplicate_refs")
++                seen.add(index)
++                declared.add(total)
++                if index >= total:
++                    fail("invalid_ref_indices")
++                meas_key = (int(ref["measurement_boot_id"]), int(ref["meas_id"]))
++                if not meas_key[0]:
++                    issues.add("identity0")
++                db.execute("INSERT OR IGNORE INTO referenced VALUES (?, ?)", meas_key)
++                matches = number(MEAS, meas_key)
++                if matches == 0:
++                    fail("missing_measurements")
++                    continue
++                if matches != 1:
++                    fail("ambiguous_measurements")
++                    continue
++                meas = next(rows(MEAS, meas_key))
++                if (int(meas["status_code"]) != 0 or int(meas["tof_valid"]) != 1 or
++                        int(meas["hdist_valid"]) != 1 or not 0 <= int(meas["bs_idx"]) < 4):
++                    fail("invalid_measurements")
++                if int(ref["bs_idx"]) != int(meas["bs_idx"]):
++                    fail("bs_idx_mismatches")
++                distance, original = float(ref["dxy_m"]), float(meas["dxy_m"])
++                if not (math.isfinite(distance) and math.isfinite(original) and
++                        math.isclose(distance, original, rel_tol=0.0, abs_tol=1e-5)):
++                    fail("dxy_mismatches")
++                if int(ref["isr_ts_us"]) != int(meas["isr_ts_us"]):
++                    fail("isr_ts_mismatches")
++                # us_ts 在处理开始时采样，proc_ts 在处理结束时采样，不能要求相等。
++                if not int(meas["isr_ts_us"]) <= int(ref["us_ts_us"]) <= int(meas["proc_ts_us"]):
++                    fail("us_ts_mismatches")
++                if solve is not None and max(int(meas["proc_ts_us"]), int(ref["imu_ts_us"])) > int(solve["solve_ts_us"]):
++                    fail("solve_time_mismatches")
++            if len(declared) > 1:
++                fail("inconsistent_ref_counts")
++            coverage = max(expected, max(declared, default=0))
++            fail("missing_refs", coverage - sum(index < coverage for index in seen))
++            if submitted and ((declared and declared != {expected}) or len(seen) != expected):
++                fail("ref_count_mismatches")
++            for pos in rows(POS, key):
++                if solve is not None and int(pos["pos_ts_us"]) < int(solve["solve_ts_us"]):
++                    fail("solve_time_mismatches")
++            if solve is not None:
++                counts["rejected_solves" if issues else "accepted_solves"] += 1
++                if not issues:
++                    counts["accepted_submitted_solves"] += int(submitted)
++                    counts["accepted_early_solves"] += int(early)
++            if issues:
++                for issue in issues:
++                    reasons[issue] = reasons.get(issue, 0) + 1
++                if len(examples) < 20:
++                    examples.append({"boot_id": boot, "solve_id": solve_id,
++                                     "has_solve": solve is not None, "issues": sorted(issues)})
++        counts["unreferenced_measurements"] = db.execute(
++            "SELECT COUNT(*) FROM records m WHERE kind=? AND NOT EXISTS "
++            "(SELECT 1 FROM referenced r WHERE r.boot=m.boot AND r.id=m.id)", (MEAS,)).fetchone()[0]
++
++    transport = {name: statistics.get(name, 0) for name in TRANSPORT_ERRORS if statistics.get(name, 0)}
++    if statistics.get("status_dropcount_max", 0):
++        transport["device_dropcount_max"] = statistics["status_dropcount_max"]
++    if counts["measurement_id_gaps"]:
++        transport["measurement_id_gaps"] = counts["measurement_id_gaps"]
++    csv_complete = not (reasons or counts["identity0_records"] or counts["duplicate_measurements"])
++    return {
++        "accepted": bool(counts["solves_total"] and csv_complete and not transport),
++        "csv_complete": csv_complete, "scope": "observed_records_only",
++        "per_solve_scope": "CSV completeness/provenance; excludes unlocalized transport loss",
++        **counts, "rows": row_counts, "issue_groups": reasons,
++        "rejected_group_examples": examples, "transport_errors": transport,
++        "pending": {
++            "incomplete_groups": counts["incomplete_groups"],
++            "truncated_frames": statistics.get("truncated_frames", 0),
++            "last_status_queuebytes": statistics.get("last_status", {}).get("queuebytes"),
++            "device_queue_drained": None, "capture_start_complete": None, "capture_end_complete": None,
++            "boundary_attribution": "unknown: incomplete records may reflect head, tail, or loss",
++        },
++    }
++
++
++class CaptureWriter:
++    # 独占输出目录，避免覆盖历史采集。
++
++    def __init__(self, output: str | Path) -> None:
++        self.output = Path(output)
++        self.output.mkdir(parents=True, exist_ok=False)
++        self.decoder = Decoder()
++        self.extra_stats: dict[str, Any] = {
++            "status_samples": 0, "status_dropcount_max": 0, "logging_disabled_observed": False,
++        }
++        self.type_counts: dict[str, int] = {}
++        self.closed = False
++        self._stack = ExitStack()
++        self._files = []
++        self._csv = {}
++        try:
++            self.raw = self._stack.enter_context((self.output / "raw.bin").open("xb"))
++            self._files.append(self.raw)
++            for kind, filename in CSV_NAMES.items():
++                file = self._stack.enter_context((self.output / filename).open("x", newline="", encoding="utf-8"))
++                self._files.append(file)
++                writer = csv.DictWriter(file, fieldnames=COMMON_FIELDS + SCHEMAS[kind][1])
++                writer.writeheader()
++                self._csv[kind] = writer
++        except BaseException:
++            self._stack.close()
++            raise
++
++    def _export(self, frames: list[Frame]) -> None:
++        for frame in frames:
++            key = str(frame.record_type)
++            self.type_counts[key] = self.type_counts.get(key, 0) + 1
++            if frame.fields is not None and frame.record_type in self._csv:
++                self._csv[frame.record_type].writerow({
++                    "record_seq": frame.record_seq, "boot_id": frame.boot_id,
++                    "identity_valid": frame.identity_valid, **frame.fields,
++                })
++            if frame.fields is not None and frame.record_type == STATUS:
++                self.extra_stats["status_samples"] += 1
++                self.extra_stats["status_dropcount_max"] = max(
++                    self.extra_stats["status_dropcount_max"], frame.fields["dropcount"])
++                self.extra_stats["logging_disabled_observed"] |= not bool(frame.fields["enable"])
++            if frame.fields is not None and frame.record_type in (HELLO, STATUS, BOOT_ACK):
++                self.extra_stats[{HELLO: "last_hello", STATUS: "last_status", BOOT_ACK: "last_boot_ack"}[frame.record_type]] = {
++                    "record_seq": frame.record_seq, "boot_id": frame.boot_id,
++                    "identity_valid": frame.identity_valid, **frame.fields,
++                }
++
++    def ingest(self, data: bytes) -> list[Frame]:
++        """保存未经修改的串口输入，并返回可用于身份握手的完整帧。"""
++        if self.closed:
++            raise RuntimeError("采集已关闭")
++        self.raw.write(data)
++        frames = self.decoder.feed(data)
++        self._export(frames)
++        return frames
++
++    @property
++    def statistics(self) -> dict[str, Any]:
++        return {**self.decoder.stats, "type_counts": self.type_counts, **self.extra_stats}
++
++    def close(self) -> None:
++        """完成残余解码并保存统计；异常时也关闭所有文件描述符。"""
++        if self.closed:
++            return
++        self.closed = True
++        try:
++            self._export(self.decoder.finish())
++            for file in self._files:
++                file.flush()
++                os.fsync(file.fileno())
++            self.extra_stats["acceptance"] = validate_capture(self.output, self.statistics)
++            with (self.output / "statistics.json").open("x", encoding="utf-8") as stats:
++                json.dump(self.statistics, stats, ensure_ascii=False, indent=2)
++                stats.write("\n")
++                stats.flush()
++                os.fsync(stats.fileno())
++        finally:
++            self._stack.close()
++
++    def __enter__(self) -> CaptureWriter:
++        return self
++
++    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
++        self.close()
++
++
++def decode_file(source: str | Path, output: str | Path) -> dict[str, Any]:
++    """离线复制原始流并解码；没有串口依赖，也不分配任何新 boot_id。"""
++    with Path(source).open("rb") as raw, CaptureWriter(output) as capture:
++        while True:
++            data = raw.read(4096)
++            if not data:
++                break
++            capture.ingest(data)
++    return capture.statistics
++
++
++def capture_stream(stream: BinaryIO, capture: CaptureWriter, counter: PersistentCounter,
++                   enabled: int | None = None) -> None:
++    """真实/模拟串口共用循环；read 空结果是超时而不是 EOF，Ctrl-C 正常结束。"""
++    handshake = BootHandshake(counter)
++    try:
++        if enabled is not None:
++            command = log_command(enabled)
++            if stream.write(command) != len(command):
++                raise OSError("串口日志开关命令未完整发送")
++        while True:
++            data = stream.read(4096)
++            if not data:
++                continue
++            for frame in capture.ingest(data):
++                command = handshake.handle(frame)
++                if command is not None and stream.write(command) != len(command):
++                    raise OSError("串口身份命令未完整发送；已分配ID不回收")
++    except KeyboardInterrupt:
++        capture.extra_stats["interrupted"] = True
++    finally:
++        capture.extra_stats.update(handshake.stats)
++        capture.close()
++
++
++def main(argv: list[str] | None = None) -> int:
++    """命令行入口：离线不导入 pyserial，实时打开前先检查参数和依赖。"""
++    parser = argparse.ArgumentParser(description="PS UART1 实验采集与 EXL1 离线解码")
++    mode = parser.add_mutually_exclusive_group(required=True)
++    mode.add_argument("--port", help="UART1 debug 对应的 PC 串口设备")
++    mode.add_argument("--decode", type=Path, help="离线解码已有原始二进制文件")
++    parser.add_argument("--baud", type=int, default=115200, help="串口波特率，默认115200")
++    parser.add_argument("--counter", type=Path, help="实时模式必需：持久递增计数文件")
++    parser.add_argument("--output", required=True, type=Path, help="必须不存在的新采集目录")
++    parser.add_argument("--log", type=int, choices=(0, 1), help="可选：打开后发送 EXP_LOG 0/1")
++    args = parser.parse_args(argv)
++    if args.port and args.counter is None:
++        parser.error("实时模式需要 --counter，不能使用临时/易失启动身份")
++    if args.baud <= 0:
++        parser.error("--baud 必须为正整数")
++    if args.decode and args.log is not None:
++        parser.error("--log 只能用于实时采集")
++    try:
++        if args.decode:
++            statistics = decode_file(args.decode, args.output)
++        else:
++            # 不安装依赖、不操作其它串口；只在用户明确选择实时模式时导入。
++            try:
++                import serial
++            except ImportError as error:
++                raise RuntimeError("实时采集需要 pyserial；离线 --decode 无需此依赖") from error
++            # 在打开硬件之前预留新目录，已有输出时绝不触碰串口。
++            with CaptureWriter(args.output) as capture:
++                with serial.Serial(args.port, baudrate=args.baud, bytesize=8,
++                                   parity="N", stopbits=1, timeout=0.2,
++                                   write_timeout=1) as stream:
++                    capture_stream(stream, capture, PersistentCounter(args.counter), args.log)
++            statistics = capture.statistics
++        print(json.dumps(statistics, ensure_ascii=False, sort_keys=True))
++        return 0
++    except (OSError, ValueError, OverflowError, RuntimeError) as error:
++        print(f"采集失败：{error}", file=sys.stderr)
++        return 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+--- /dev/null
++++ b/tests/exp_logger_harness.c
+@@ -0,0 +1,302 @@
++/* 每个场景独立进程模拟冷启动，stdout 仅输出 UART 二进制。 */
++#include "exp_log.h"
++#include "exp_irq.h"
++#include <assert.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++
++void outbyte(char c);
++
++uint32_t bs_group_duplicate_config_count(void) { return 44u; }
++
++static uint8_t tx[500000], rx[8192];
++static unsigned int tx_len, rx_head, rx_tail, rx_reads, tx_writes;
++static unsigned int irq_enables, irq_disables, register_reads;
++static int tx_credit = -1, inject_nested, nested_active;
++static uint32_t irq_state;
++static int tx_checked, rx_checked;
++
++uint32_t mock_mfcpsr(void) { return irq_state; }
++
++/* 在屏蔽 IRQ 的内部再调用 logger，核验嵌套临界区不会提前开 IRQ。 */
++void mock_disable(void)
++{
++    irq_state |= XIL_EXCEPTION_IRQ;
++    ++irq_disables;
++    if (inject_nested && !nested_active) {
++        nested_active = 1;
++        (void)exp_log_drop_count();
++        assert(irq_state & XIL_EXCEPTION_IRQ);
++        nested_active = 0;
++    }
++}
++
++void mock_enable(void)
++{
++    assert(irq_state & XIL_EXCEPTION_IRQ);
++    irq_state &= ~XIL_EXCEPTION_IRQ;
++    ++irq_enables;
++}
++
++/* 拒绝访问非 UART1 地址；每次 FIFO 读写都必须紧随成功的状态检查。 */
++uint32_t Xil_In32(uintptr_t address)
++{
++    ++register_reads;
++    if (address == 0xe000102cu) {
++        tx_checked = (tx_credit != 0);
++        rx_checked = (rx_head != rx_tail);
++        return (tx_credit == 0 ? 0x10u : 0u) | (rx_head == rx_tail ? 0x02u : 0u);
++    }
++    assert(address == 0xe0001030u);
++    assert(rx_checked && rx_tail < rx_head);
++    rx_checked = 0;
++    ++rx_reads;
++    return rx[rx_tail++];
++}
++
++void Xil_Out32(uintptr_t address, uint32_t value)
++{
++    assert(address == 0xe0001030u);
++    assert(tx_checked && tx_credit != 0);
++    assert(value <= 255u);
++    assert(tx_len < sizeof(tx));
++    tx_checked = 0;
++    tx[tx_len++] = (uint8_t)value;
++    ++tx_writes;
++    if (tx_credit > 0)
++        --tx_credit;
++}
++
++/* 包围每一次 poll：测试32 RX/64 TX预算、IRQ状态守恒及有界寄存器访问。 */
++static void poll_checked(uint64_t now)
++{
++    unsigned int before_rx = rx_reads, before_tx = tx_writes;
++    unsigned int before_registers = register_reads;
++    uint32_t before_irq = irq_state;
++    exp_log_poll(now);
++    assert(rx_reads - before_rx <= 32u);
++    assert(tx_writes - before_tx <= 64u);
++    assert(register_reads - before_registers <= 130u);
++    assert(irq_state == before_irq);
++}
++
++static void drain(uint64_t now)
++{
++    unsigned int i;
++    tx_credit = -1;
++    for (i = 0; i < 1100u; ++i)
++        poll_checked(now);
++}
++
++static void feed_bytes(const void *bytes, size_t count, uint64_t now)
++{
++    assert(rx_head + count <= sizeof(rx));
++    memcpy(rx + rx_head, bytes, count);
++    rx_head += (unsigned int)count;
++    while (rx_tail < rx_head)
++        poll_checked(now);
++}
++
++static void command(const char *text, uint64_t now)
++{
++    feed_bytes(text, strlen(text), now);
++}
++
++static exp_meas_record_t measurement(void)
++{
++    exp_meas_record_t r = {0};
++    r.boot_id = 0u; r.meas_id = 0x12345678u; r.slot_id = 3u;
++    r.bs_addr = 0xabcdu; r.bs_idx = -1;
++    r.isr_ts_us = 0x0102030405060708ull; r.proc_ts_us = 0x1122334455667788ull;
++    r.tof_ms = 1.25f; r.sound_speed_mps = 343.0f; r.d3d_m = 2.5f;
++    r.dxy_m = -2.25f; r.z_tag_m = 0.5f;
++    r.status_code = 2u; r.tof_valid = 0u; r.hdist_valid = 1u;
++    return r;
++}
++
++/* 黄金协议样本，涵盖全部 API 与配置、非对齐字段、旧身份和两行 USED_REF。 */
++static void schema_case(void)
++{
++    exp_meas_record_t meas = measurement(), original = meas;
++    exp_solve_record_t solve = {9u, 0x123456789abcdef0ull, 123u, 30u, 257u,
++                               258u, 0x81u, 1u, 2u, 0x89abcdefu, 0x10001u};
++    exp_used_ref_t ref = {9u, 0u, 2u, 0x10203040u, 29u, 7u, 0u, 0x12345678u,
++                         -2.25f, 11u, 12u, 13u, 0.125f, -9216, 4096};
++    exp_pos_record_t pos = {9u, 0x1122334455667788ull, 1.5f, -2.75f, 1u, 0u};
++    outbyte('x'); /* 初始化前旧 stdout 丢弃，且不能触碰 UART。 */
++    exp_log_meas(&meas);
++    poll_checked(0u);
++    assert(!register_reads && !tx_len && !exp_log_high_water());
++    exp_log_init(0xbeefu);
++    exp_log_set_slot_counters(11u, 22u, 33u);
++    drain(0u);
++    exp_log_meas(&meas);
++    outbyte('L'); /* 握手前的半行也必须保持 boot0。 */
++    command("EXP_BOOT 42\n", 0u);
++    assert(g_boot_id == 42u);
++    exp_log_init(0xcafeu); /* 幂等，不改身份/节点地址。 */
++    exp_log_meas(&meas); /* 处理延迟的测量仍用 record.boot_id=0。 */
++    exp_log_solve(&solve);
++    exp_log_used_ref(&ref);
++    ref.ref_index = 1u;
++    ref.meas_boot_id = 41u;
++    exp_log_used_ref(&ref);
++    exp_log_pos(&pos);
++    outbyte('o'); outbyte('k'); outbyte('\n');
++    exp_log_meas(NULL); exp_log_solve(NULL); exp_log_used_ref(NULL); exp_log_pos(NULL);
++    assert(memcmp(&meas, &original, sizeof(meas)) == 0);
++    drain(0u);
++    command("EXP_LOG 0\n", 0u);
++    exp_log_meas(&meas); exp_log_solve(&solve); exp_log_used_ref(&ref); exp_log_pos(&pos);
++    outbyte('n'); outbyte('\n');
++    drain(1000000u);
++    assert(!exp_log_drop_count());
++}
++
++/* 即使 enable=0 仍 HELLO/ACK/STATUS；拒绝零、溢出、换 ID 和破损行。 */
++static void handshake_case(void)
++{
++    exp_meas_record_t meas = measurement();
++    g_exp_log_enable = 0u;
++    exp_log_init(0xbeefu);
++    drain(0u);
++    drain(999999u);
++    drain(1000000u);
++    command("EXP_BOOT 0\nEXP_BOOT 4294967296\nEXP_BOOT -1\nEXP_BOOT 1x\n", 1000000u);
++    feed_bytes("EXP_BOOT 42\0\n", 13u, 1000000u);
++    command("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaEXP_BOOT 42\n", 1000000u);
++    command("EXP_BOOT 4\r2\nEXP_LOG 1x\n", 1000000u);
++    assert(!g_boot_id && !g_exp_log_enable);
++    command("EXP_BO", 1000000u);
++    assert(!g_boot_id);
++    command("OT 42\r\n", 1000000u);
++    assert(g_boot_id == 42u && !g_exp_log_enable);
++    command("EXP_BOOT 42\nEXP_BOOT 43\n", 1000000u);
++    assert(g_boot_id == 42u);
++    exp_log_init(0xbeefu);
++    assert(g_boot_id == 42u && !g_exp_log_enable);
++    drain(2000000u);
++    exp_log_meas(&meas); outbyte('n'); outbyte('\n');
++    command("EXP_LOG 1\n", 2000000u);
++    assert(g_exp_log_enable);
++    meas.boot_id = g_boot_id;
++    exp_log_meas(&meas);
++    outbyte('y'); outbyte('\n');
++    outbyte('d'); /* disable 丢弃未封包尾巴，不生成 TEXT。 */
++    command("EXP_LOG 0\n", 2000000u);
++    assert(!g_exp_log_enable);
++    exp_log_meas(&meas); outbyte('n'); outbyte('\n');
++    drain(3000000u);
++}
++
++/* 环只接纳923条71B帧=65533B，其余77条整帧丢新，禁用后照常排空。 */
++static void overflow_case(void)
++{
++    unsigned int i, before;
++    exp_meas_record_t meas = measurement();
++    exp_log_init(0xbeefu);
++    drain(0u);
++    tx_credit = 0;
++    for (i = 0; i < 1000u; ++i)
++        exp_log_meas(&meas);
++    assert(exp_log_drop_count() == 77u);
++    assert(exp_log_high_water() == 65533u);
++    before = tx_len;
++    poll_checked(0u);
++    assert(tx_len == before);
++    command("EXP_LOG 0\n", 0u);
++    assert(!g_exp_log_enable);
++    tx_credit = 7;
++    poll_checked(0u);
++    assert(tx_len == before + 7u && tx_credit == 0);
++    poll_checked(0u);
++    assert(tx_len == before + 7u);
++    drain(0u);
++    command("EXP_LOG 1\n", 0u);
++    meas.meas_id = 99u;
++    exp_log_meas(&meas);
++    drain(0u);
++    assert(exp_log_drop_count() == 77u);
++    drain(1000000u); /* STATUS 公开满队列丢新计数和高水位。 */
++}
++
++/* 真正用到环的全部65536字节：1024个64B TEXT，而不是少一格哨兵环。 */
++static void exact_full_case(void)
++{
++    unsigned int i, j;
++    exp_log_init(0xbeefu);
++    drain(0u);
++    for (i = 0; i < 1024u; ++i) {
++        for (j = 0; j < 43u; ++j)
++            outbyte('t');
++        outbyte('\n');
++    }
++    assert(exp_log_high_water() == 65536u);
++    assert(!exp_log_drop_count());
++    outbyte('\n');
++    assert(exp_log_drop_count() == 1u);
++    drain(0u);
++    outbyte('\n');
++    drain(0u);
++}
++
++/* 128B分块与poll短尾块，不包含任何裸 stdout 字节。 */
++static void text_case(void)
++{
++    unsigned int i;
++    exp_log_init(0xbeefu);
++    drain(0u);
++    for (i = 0; i < 300u; ++i)
++        outbyte('a');
++    outbyte('\n');
++    outbyte('z');
++    drain(0u);
++}
++
++/* 调用方本就关闭 IRQ 时绝不能开启；覆盖真正 exp_irq.h 的嵌套保存恢复。 */
++static void irq_case(void)
++{
++    unsigned int before;
++    uint32_t outer, inner;
++    exp_meas_record_t meas = measurement();
++    exp_log_init(0xbeefu);
++    inject_nested = 1;
++    outer = exp_irq_save();
++    inner = exp_irq_save();
++    exp_irq_restore(inner);
++    assert(irq_state & XIL_EXCEPTION_IRQ);
++    before = irq_enables;
++    exp_log_meas(&meas);
++    exp_log_set_slot_counters(1u, 2u, 3u);
++    outbyte('i'); outbyte('\n');
++    assert(exp_log_high_water() > 0u);
++    assert(exp_log_drop_count() == 0u);
++    poll_checked(0u);
++    assert(irq_enables == before);
++    exp_irq_restore(outer);
++    assert(!(irq_state & XIL_EXCEPTION_IRQ));
++    drain(0u);
++    assert(irq_disables > irq_enables);
++}
++
++int main(int argc, char **argv)
++{
++    assert(argc == 2);
++    if (strcmp(argv[1], "schema") == 0) schema_case();
++    else if (strcmp(argv[1], "handshake") == 0) handshake_case();
++    else if (strcmp(argv[1], "overflow") == 0) overflow_case();
++    else if (strcmp(argv[1], "full") == 0) exact_full_case();
++    else if (strcmp(argv[1], "text") == 0) text_case();
++    else if (strcmp(argv[1], "irq") == 0) irq_case();
++    else if (strcmp(argv[1], "maxid") == 0) {
++        exp_log_init(0xbeefu);
++        command("EXP_BOOT 4294967295\n", 0u);
++        assert(g_boot_id == UINT32_MAX);
++        command("EXP_BOOT 4294967296\nEXP_BOOT 1\n", 0u);
++        assert(g_boot_id == UINT32_MAX);
++        drain(0u);
++    } else assert(0);
++    assert(fwrite(tx, 1u, tx_len, stdout) == tx_len);
++    return 0;
++}
+--- /dev/null
++++ b/tests/ps_stubs/host_platform.h
+@@ -0,0 +1,25 @@
++/* 主机测试专用 BSP 边界：不替换被测 img_opt/us_locator/sound_speed/wave_stream
++ * 或 exp_irq 的实现。只略过未执行的 LoRa/UART 驱动声明和完整 BRAM 驱动，
++ * 避免依赖 ARM BSP；MMIO、IRQ、串口和时钟的行为由 test_exp_ps.c 提供。
++ */
++#ifndef PS_TEST_HOST_PLATFORM_H
++#define PS_TEST_HOST_PLATFORM_H
++#include <stdint.h>
++#include "xil_types.h"
++#include "xil_io.h"
++#include "xil_exception.h"
++#include "xstatus.h"
++
++#define LORA_CONTROL_H
++#define LORA_SEND_H
++#define UARTLITE_PL_INTR_H
++#define XBRAM_H
++/* 当前被测路径只读取 address，绝不将此简化类型传入生产 LoRa 驱动。 */
++typedef struct { uint16_t address; } LoraConfig;
++extern LoraConfig lora_config;
++int lora_send_raw_tof(uint16_t self_addr, uint16_t bs_addr, float tof_ms,
++                      uint8_t found_idx, uint8_t valid_mask);
++int uart1_enqueue_pri_packet(const uint8_t *data, uint16_t len);
++int uart1_enqueue_wave_packet(const uint8_t *data, uint16_t len);
++#define XBram_ReadReg(base, offset) Xil_In32((UINTPTR)(base) + (offset))
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/sleep.h
+@@ -0,0 +1,4 @@
++/* slot_ctrl.h 仅需此 BSP 头存在；测试不依赖真实休眠。 */
++#ifndef PS_TEST_SLEEP_H
++#define PS_TEST_SLEEP_H
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xgpiops.h
+@@ -0,0 +1,6 @@
++/* axi_timer.h 所需 GPIO 占位类型；测试不模拟电气 GPIO 行为。 */
++#ifndef PS_TEST_XGPIOPS_H
++#define PS_TEST_XGPIOPS_H
++#include "xil_types.h"
++typedef struct { unsigned unused; } XGpioPs;
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xil_exception.h
+@@ -0,0 +1,10 @@
++/* 仅替代 CPSR/平台指令；exp_irq_save/restore 仍使用生产头文件。 */
++#ifndef PS_TEST_XIL_EXCEPTION_H
++#define PS_TEST_XIL_EXCEPTION_H
++#include "xil_types.h"
++#define XIL_EXCEPTION_IRQ 0x80u
++typedef void (*Xil_ExceptionHandler)(void *);
++u32 mfcpsr(void);
++void Xil_ExceptionDisable(void);
++void Xil_ExceptionEnable(void);
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xil_io.h
+@@ -0,0 +1,7 @@
++/* 所有 AXI/BRAM 访问都进入可记录、可注入事件的主机 mock。 */
++#ifndef PS_TEST_XIL_IO_H
++#define PS_TEST_XIL_IO_H
++#include "xil_types.h"
++void Xil_Out32(UINTPTR address, u32 value);
++u32 Xil_In32(UINTPTR address);
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xil_printf.h
+@@ -0,0 +1,5 @@
++/* 忽略调试串口文本，不把它当作实验日志验证。 */
++#ifndef PS_TEST_XIL_PRINTF_H
++#define PS_TEST_XIL_PRINTF_H
++void xil_printf(const char *format, ...);
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xil_types.h
+@@ -0,0 +1,11 @@
++/* 主机 BSP 基础类型：保持寄存器数据为 32 位，地址按主机指针宽度。 */
++#ifndef PS_TEST_XIL_TYPES_H
++#define PS_TEST_XIL_TYPES_H
++#include <stdint.h>
++typedef uint8_t u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++typedef int32_t s32;
++typedef uint64_t u64;
++typedef uintptr_t UINTPTR;
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xparameters.h
+@@ -0,0 +1,8 @@
++/* 编译平台头需要的设备常量；不表示真实硬件存在。 */
++#ifndef PS_TEST_XPARAMETERS_H
++#define PS_TEST_XPARAMETERS_H
++#include "xil_types.h"
++#define XPAR_AXI_TIMER_0_BASEADDR 0x42800000u
++#define XPS_FPGA0_INT_ID 61u
++#define XPS_FPGA3_INT_ID 64u
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xscugic.h
+@@ -0,0 +1,10 @@
++/* BRAM ISR 注册接口占位；ISR 在测试中由确定性的事件显式触发。 */
++#ifndef PS_TEST_XSCUGIC_H
++#define PS_TEST_XSCUGIC_H
++#include "xil_types.h"
++#include "xil_exception.h"
++typedef struct { unsigned unused; } XScuGic;
++void XScuGic_SetPriorityTriggerType(XScuGic *, u32, u8, u8);
++int XScuGic_Connect(XScuGic *, u32, Xil_ExceptionHandler, void *);
++void XScuGic_Enable(XScuGic *, u32);
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xstatus.h
+@@ -0,0 +1,6 @@
++/* Xilinx 状态值接口。 */
++#ifndef PS_TEST_XSTATUS_H
++#define PS_TEST_XSTATUS_H
++#define XST_SUCCESS 0
++#define XST_FAILURE 1
++#endif
+--- /dev/null
++++ b/tests/ps_stubs/xtmrctr.h
+@@ -0,0 +1,6 @@
++/* 保留生产 axi_timer.h 的真实声明，仅提供不操作硬件的类型。 */
++#ifndef PS_TEST_XTMRCTR_H
++#define PS_TEST_XTMRCTR_H
++#include "xil_types.h"
++typedef struct { unsigned unused; } XTmrCtr;
++#endif
+--- /dev/null
++++ b/tests/run_exp_ps_tests.py
+@@ -0,0 +1,193 @@
++#!/usr/bin/env python3
++"""Run actual PS C against host MMIO/IRQ mocks, not ARM or board hardware."""
++from __future__ import annotations
++
++import argparse
++import hashlib
++import os
++from pathlib import Path
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++
++TESTS = Path(__file__).resolve().parent
++ROOT = TESTS.parent
++NODE = ROOT / "vitis" / "Node"
++STUBS = TESTS / "ps_stubs"
++SOURCES = [NODE / "src" / f"{name}.c" for name in (
++    "img_opt", "sound_speed", "us_locator", "us_ls_core", "wave_stream", "bram"
++)]
++
++
++def masked_c(text: str) -> str:
++    """去除注释/字符串的可匹配内容但保留原文长度，避免把注释里的调用误计入。"""
++    pattern = r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
++    return re.sub(pattern, lambda m: "".join("\n" if c == "\n" else " "
++                                           for c in m.group()), text, flags=re.S)
++
++
++def block_end(code: str, opening: int) -> int:
++    """返回匹配闭花括号之后的位置；输入必须是已屏蔽注释和字面量的 C。"""
++    depth = 0
++    for i in range(opening, len(code)):
++        if code[i] == "{":
++            depth += 1
++        elif code[i] == "}":
++            depth -= 1
++            if not depth:
++                return i + 1
++    raise AssertionError("生产 main.c 块边界不完整；可能仍在编辑，请完成后重跑")
++
++
++def check_main_and_extract_report() -> str:
++    """校验唯一 boot 初始化，并原样截取 latest 循环；绝不生成等价算法副本。"""
++    main_path = NODE / "src" / "main.c"
++    text = main_path.read_text(encoding="utf-8")
++    code = masked_c(text)
++    callers = []
++    for path in sorted((NODE / "src").glob("*.c")):
++        if path.name == "wave_stream.c":
++            continue
++        content = masked_c(path.read_text(encoding="utf-8"))
++        callers.extend((path, match.start()) for match in
++                       re.finditer(r"\bwave_stream_init\s*\(", content))
++    assert len(callers) == 1 and callers[0][0] == main_path, (
++        f"wave_stream_init 必须只有 main boot 一个调用点，实际: {callers}")
++    start_main = re.search(r"\bint\s+main\s*\(", code)
++    assert start_main, "找不到生产 main()"
++    start_loop = re.search(r"\bwhile\s*\(\s*1\s*\)", code[start_main.end():])
++    assert start_loop, "找不到生产 main 的无限事件循环"
++    loop_offset = start_main.end() + start_loop.start()
++    wave_offset = callers[0][1]
++    log_calls = list(re.finditer(r"\bexp_log_init\s*\(", code))
++    assert len(log_calls) == 1 and start_main.end() < log_calls[0].start() < wave_offset
++    bram_call = re.search(r"\bbram_intr_init\s*\(", code)
++    assert bram_call and wave_offset < bram_call.start() < loop_offset, (
++        "wave_stream 必须在 BRAM IRQ 注册之前、且仅在 boot 初始化")
++    for path in SOURCES:
++        if path.name != "wave_stream.c":
++            assert not re.search(r"\bwave_stream_init\s*\(",
++                                 masked_c(path.read_text(encoding="utf-8"))), path
++    blocks = []
++    for match in re.finditer(r"\bfor\s*\([^)]*\)\s*\{", code):
++        opening = code.index("{", match.start(), match.end())
++        end = block_end(code, opening)
++        candidate = code[match.start():end]
++        if "g_us_latest" in candidate and "lora_send_raw_tof" in candidate:
++            blocks.append((match.start(), end))
++    assert len(blocks) == 1, "latest 上报循环应唯一；结构变更后请更新测试提取器"
++    start, end = blocks[0]
++    assert start > loop_offset, "latest 上报必须位于事件循环"
++    line = text.count("\n", 0, start) + 1
++    print("PASS source: wave_stream boot-only；exp_log -> wave_stream -> BRAM IRQ", flush=True)
++    return ('/* 自动提取的生产 main.c 原文，只添加函数入口，不改写上报逻辑。 */\n'
++            '#include "us_locator.h"\n#include "img_opt.h"\n'
++            'void ps_report_latest(void)\n{\n'
++            f'#line {line} "{main_path}"\n' + text[start:end] + '\n}\n')
++
++
++def fingerprint() -> dict[str, str]:
++    """确认并行编辑没有让一次报告混用不同版本源码；仅只读，不阻止其他 agent。"""
++    paths = [*SOURCES, NODE / "src" / "main.c", *(NODE / "inc").glob("*.h")]
++    return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
++
++
++def run_build(gcc: str, directory: Path, report_source: str, optimized: bool,
++              coverage: bool) -> tuple[int, int]:
++    """构建独立进程用例；失败后继续其他用例，以便一次报告全部生产回归。"""
++    generated = directory / "main_latest_from_source.c"
++    generated.write_text(report_source, encoding="utf-8")
++    executable = directory / "ps-tests"
++    command = [gcc, "-std=c11", "-g", "-Wall", "-Wextra",
++               "-Werror=implicit-function-declaration", "-Werror=incompatible-pointer-types",
++               "-I", str(STUBS), "-I", str(NODE / "inc"),
++               "-include", str(STUBS / "host_platform.h")]
++    if optimized:
++        command += ["-O2", "-fsanitize=undefined,float-cast-overflow",
++                    "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
++    else:
++        command += ["-O0"]
++        if coverage:
++            command += ["--coverage"]
++    command += [str(TESTS / "test_exp_ps.c"), *(str(p) for p in SOURCES),
++                str(generated), "-lm", "-o", str(executable)]
++    label = "O2 + UBSan" if optimized else "O0 + coverage" if coverage else "O0"
++    print(f"\n编译 {label}: 6 个生产 C + 真实 main latest 循环", flush=True)
++    compiled = subprocess.run(command, cwd=directory, text=True, capture_output=True, timeout=60)
++    if compiled.stdout:
++        print(compiled.stdout, end="")
++    if compiled.stderr:
++        print(compiled.stderr, end="", file=sys.stderr)
++    if compiled.returncode:
++        return 0, 1
++    cases = subprocess.check_output([str(executable), "--list"], text=True, timeout=10).splitlines()
++    passed = failed = 0
++    env = dict(os.environ, UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
++    for case in cases:
++        try:
++            result = subprocess.run([str(executable), case], cwd=directory, env=env,
++                                    text=True, capture_output=True, timeout=30)
++        except subprocess.TimeoutExpired:
++            print(f"FAIL {case}: 超时", flush=True)
++            failed += 1
++            continue
++        print(result.stdout, end="", flush=True)
++        if result.stderr:
++            print(result.stderr, end="", file=sys.stderr, flush=True)
++        passed += result.returncode == 0
++        failed += result.returncode != 0
++    if coverage and not optimized and shutil.which("gcov"):
++        print("覆盖率（仅主机执行分支，不代表硬件时序覆盖）：", flush=True)
++        for stem in ("img_opt", "sound_speed", "us_locator", "wave_stream", "bram"):
++            notes = directory / f"ps-tests-{stem}.gcno"
++            report = subprocess.run(["gcov", "-b", "-c", str(notes)], cwd=directory,
++                                    text=True, capture_output=True, timeout=20)
++            # 只打印对应生产源文件段，避免把 stub/系统头也当作生产覆盖率。
++            for block in report.stdout.split("\n\n"):
++                if f"/{stem}.c'" in block:
++                    print(block, flush=True)
++    return passed, failed
++
++
++def main() -> int:
++    """退出码非零表示编译/断言/UBSan/源码稳定性失败；不改生产文件或其他测试。"""
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--gcc", default="gcc", help="主机 gcc 路径")
++    parser.add_argument("--no-sanitize", action="store_true", help="只执行 O0 轮")
++    parser.add_argument("--no-coverage", action="store_true", help="不生成临时 gcov 数据")
++    args = parser.parse_args()
++    gcc = shutil.which(args.gcc)
++    if not gcc:
++        parser.error(f"找不到主机 gcc: {args.gcc}")
++    before = fingerprint()
++    report_source = check_main_and_extract_report()
++    print(subprocess.check_output([gcc, "--version"], text=True).splitlines()[0], flush=True)
++    for name in ("arm-none-eabi-gcc", "arm-linux-gnueabihf-gcc", "vivado", "iverilog"):
++        print(f"工具边界 {name}: {shutil.which(name) or '不在 PATH（未执行）'}", flush=True)
++    passed = failed = 0
++    # 新文件只在明确授权的 ps_stubs/* 内；上下文退出时清除二进制和 gcov 文件。
++    with tempfile.TemporaryDirectory(prefix="build-", dir=STUBS) as temp:
++        for optimized in ([False] if args.no_sanitize else [False, True]):
++            build = Path(temp) / ("ubsan" if optimized else "plain")
++            build.mkdir()
++            ok, bad = run_build(gcc, build, report_source, optimized, not args.no_coverage)
++            passed += ok
++            failed += bad
++    after = fingerprint()
++    changed = [name for name in before if before[name] != after.get(name)]
++    if changed:
++        print("FAIL 运行期间生产源码发生并行修改，需重跑：" + ", ".join(changed))
++        failed += 1
++    print(f"\n结果：{passed} 个 C 用例通过，{failed} 个失败；boot-only 源码断言通过。")
++    print("边界：真实 PS C + mock MMIO/IRQ/时间/日志；非 ARM/Vivado/RTL 或板级验证。")
++    return int(bool(failed))
++
++
++if __name__ == "__main__":
++    try:
++        raise SystemExit(main())
++    except (AssertionError, OSError, subprocess.SubprocessError) as error:
++        print(f"FAIL {error}", file=sys.stderr)
++        raise SystemExit(1)
+--- /dev/null
++++ b/tests/test_exp_capture.py
+@@ -0,0 +1,587 @@
++"""EXL1 主机专项测试：纯标准库，不安装依赖、不打开真实串口。"""
++import csv
++import importlib.util
++import json
++import multiprocessing
++import os
++from pathlib import Path
++import struct
++import subprocess
++import sys
++import tempfile
++import unittest
++from unittest import mock
++import zlib
++
++ROOT = Path(__file__).resolve().parents[1]
++SCRIPT = ROOT / "tools" / "exp_capture.py"
++spec = importlib.util.spec_from_file_location("exp_capture", SCRIPT)
++exp = importlib.util.module_from_spec(spec)
++sys.modules[spec.name] = exp
++spec.loader.exec_module(exp)
++
++
++def frame(kind, sequence=1, boot=0, values=None, payload=None):
++    """夹具编码；字段默认值由各测试明确给出，不模拟候选筛选。"""
++    if payload is None:
++        payload = exp.SCHEMAS[kind][0].pack(*values)
++    return exp.encode_frame(kind, sequence, boot, payload)
++
++
++def hello(sequence=1, boot=0, enabled=0):
++    return frame(exp.HELLO, sequence, boot,
++                 (0xBEEF, 123456, int(boot != 0), enabled, 0x10001, 100.0, 1, 0.0, 30, 10))
++
++
++def counter_worker(path, count, queue):
++    """独立进程重复打开计数器，验证锁域不是仅限线程/对象实例。"""
++    try:
++        queue.put([exp.PersistentCounter(path).allocate() for _ in range(count)])
++    except BaseException as error:
++        queue.put(str(error))
++
++
++class DecoderTests(unittest.TestCase):
++    def test_schema_sizes_and_explicit_alignment(self):
++        self.assertEqual({k: v[0].size for k, v in exp.SCHEMAS.items()},
++                         {1: 51, 2: 32, 3: 72, 4: 22, 5: 60, 7: 32, 8: 4})
++        values = (0, 0x12345678, 3, 0xABCD, -1, 0x0102030405060708,
++                  0x1122334455667788, 1.25, 343.0, 2.5, -2.25, 0.5, 2, 0, 1)
++        data = frame(exp.MEAS, 0x0A0B0C0D, values=values)
++        # 独立的黄金字节，包含未对齐 u16/i8、64位时间和负浮点。
++        self.assertEqual(data[:16].hex(), "45584c31010133000d0c0b0a00000000")
++        self.assertEqual(data[16:].hex(),
++                         "000000007856341203cdabff08070605040302018877665544332211"
++                         "0000a03f0080ab4300002040000010c00000003f020001" +
++                         struct.pack("<I", zlib.crc32(data[:-4])).hex())
++        decoded = exp.Decoder().feed(data)[0]
++        self.assertEqual(tuple(decoded.fields.values()), values)
++        self.assertEqual(decoded.identity_valid, 0)
++        self.assertEqual(zlib.crc32(b"123456789"), 0xCBF43926)
++
++    def test_old_usedref_and_status_payloads_are_not_silently_accepted(self):
++        decoder = exp.Decoder()
++        records = decoder.feed(frame(exp.USED_REF, 1, 42, payload=bytes(68)) +
++                               frame(exp.STATUS, 2, 42, payload=bytes(56)))
++        self.assertEqual(decoder.stats["schema_errors"], 2)
++        self.assertTrue(all(item.fields is None for item in records))
++
++    def test_all_chunk_boundaries(self):
++        source = hello() + frame(exp.TEXT, 2, 0, payload=b"EXL1\x00\xff\n")
++        source += frame(exp.POS, 3, 9, (4, 0x123456789ABCDEF0, 1.5, -2.75, 1, 0))
++        for width in range(1, len(source) + 1):
++            decoder = exp.Decoder()
++            frames = []
++            for offset in range(0, len(source), width):
++                frames.extend(decoder.feed(source[offset:offset + width]))
++            frames.extend(decoder.finish())
++            self.assertEqual([item.record_seq for item in frames], [1, 2, 3])
++            self.assertEqual(decoder.stats["discarded_bytes"], 0)
++            self.assertEqual(decoder.stats["truncated_frames"], 0)
++
++    def test_crc_resync_oversize_version_unknown_gaps(self):
++        corrupt = bytearray(frame(exp.TEXT, 2, 4, payload=b"broken"))
++        corrupt[17] ^= 0x80
++        too_long = exp.HEADER.pack(b"EXL1", 1, 6, 257, 3, 4)
++        wrong_version = exp.HEADER.pack(b"EXL1", 2, 6, 0, 3, 4)
++        stream = (b"garbage" + frame(exp.TEXT, 1, 4, payload=b"ok") + corrupt +
++                  too_long + wrong_version + frame(99, 4, 4, payload=b"opaque") +
++                  frame(exp.POS, 5, 4, (1, 2, 0.0, 0.0, 0, 2)))
++        decoder = exp.Decoder()
++        records = decoder.feed(stream) + decoder.finish()
++        self.assertEqual([x.record_seq for x in records], [1, 4, 5])
++        self.assertEqual(records[1].payload, b"opaque")
++        for key in ("crc_errors", "oversize_lengths", "unsupported_versions", "unknown_types", "sequence_gaps"):
++            self.assertEqual(decoder.stats[key], 1, key)
++        self.assertEqual(decoder.stats["missing_records"], 2)
++        self.assertGreater(decoder.stats["discarded_bytes"], 7)
++
++    def test_schema_error_identity_mismatch_and_bad_ack(self):
++        decoder = exp.Decoder()
++        bad_meas = (7, 1, 1, 2, -1, 3, 4, 1.0, 343.0, 2.0, 2.0, 0.0, 0, 1, 1)
++        records = decoder.feed(frame(exp.MEAS, 1, 8, bad_meas) +
++                               frame(exp.SOLVE, 2, 8, payload=b"short") +
++                               frame(exp.BOOT_ACK, 3, 0, (0,)) +
++                               frame(exp.BOOT_ACK, 4, 8, (9,)))
++        self.assertEqual(decoder.stats["schema_errors"], 4)
++        self.assertTrue(all(x.fields is None for x in records))
++
++    def test_sequence_wrap_duplicate_restart(self):
++        decoder = exp.Decoder()
++        for seq in (0xFFFFFFFE, 0xFFFFFFFF, 0, 0, 1, 4, 1):
++            decoder.feed(frame(exp.TEXT, seq, 1, payload=b"x"))
++        self.assertEqual(decoder.stats["duplicate_sequences"], 1)
++        self.assertEqual(decoder.stats["sequence_gaps"], 1)
++        self.assertEqual(decoder.stats["missing_records"], 2)
++        self.assertEqual(decoder.stats["sequence_restarts"], 1)
++
++    def test_eof_incomplete_and_recover_false_length(self):
++        decoder = exp.Decoder()
++        false_header = exp.HEADER.pack(b"EXL1", 1, 6, 256, 1, 0)
++        self.assertEqual(decoder.feed(false_header + hello(2)), [])
++        recovered = decoder.finish()
++        self.assertEqual([x.record_seq for x in recovered], [2])
++        self.assertEqual(decoder.stats["truncated_frames"], 1)
++        self.assertEqual(decoder.finish(), [])
++        with self.assertRaises(RuntimeError):
++            decoder.feed(b"")
++        for fragment in (b"E", b"EX", b"EXL", b"EXL1", hello()[:-1]):
++            decoder = exp.Decoder()
++            decoder.feed(fragment)
++            decoder.finish()
++            self.assertEqual(decoder.stats["truncated_frames"], 1)
++
++    def test_payload_limit_and_random_noise_bounded(self):
++        with self.assertRaises(ValueError):
++            exp.encode_frame(exp.TEXT, 1, 1, b"x" * 257)
++        decoder = exp.Decoder()
++        self.assertEqual(decoder.feed(b"n" * 100000 + b"EX"), [])
++        self.assertLessEqual(len(decoder.buffer), 3)
++        records = decoder.feed(hello()[2:])
++        self.assertEqual(len(records), 1)
++
++
++class CounterTests(unittest.TestCase):
++    def test_reopen_and_independent_counter_objects(self):
++        with tempfile.TemporaryDirectory() as directory:
++            path = Path(directory) / "counter"
++            first = exp.PersistentCounter(path)
++            self.assertEqual(first.allocate(), 1)
++            inode = first.lock_path.stat().st_ino
++            self.assertEqual(exp.PersistentCounter(path).allocate(), 2)
++            self.assertEqual(first.allocate(), 3)
++            self.assertEqual(path.read_bytes(), b"3\n")
++            self.assertEqual(first.lock_path.stat().st_ino, inode)
++            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["counter", "counter.lock"])
++
++    def test_cross_process_unique(self):
++        with tempfile.TemporaryDirectory() as directory:
++            context = multiprocessing.get_context("fork")
++            queue = context.Queue()
++            workers = [context.Process(target=counter_worker,
++                                       args=(str(Path(directory) / "counter"), 12, queue)) for _ in range(4)]
++            for worker in workers:
++                worker.start()
++            results = [queue.get(timeout=15) for _ in workers]
++            for worker in workers:
++                worker.join(15)
++                self.assertEqual(worker.exitcode, 0)
++            self.assertTrue(all(isinstance(row, list) for row in results), results)
++            self.assertEqual(sorted(value for row in results for value in row), list(range(1, 49)))
++            queue.close()
++
++    def test_exhaustion_and_corrupt_fail_closed(self):
++        with tempfile.TemporaryDirectory() as directory:
++            path = Path(directory) / "counter"
++            path.write_text("4294967294\n")
++            self.assertEqual(exp.PersistentCounter(path).allocate(), 0xFFFFFFFF)
++            with self.assertRaises(OverflowError):
++                exp.PersistentCounter(path).allocate()
++            self.assertEqual(path.read_text(), "4294967295\n")
++            for corrupt in (b"", b"bad\n", b"-1\n", b"1\n2\n", b"4294967296\n", b" 1\n"):
++                path.write_bytes(corrupt)
++                with self.assertRaises(ValueError):
++                    exp.PersistentCounter(path).allocate()
++                self.assertEqual(path.read_bytes(), corrupt)
++
++    def test_failed_atomic_replace_does_not_truncate(self):
++        with tempfile.TemporaryDirectory() as directory:
++            path = Path(directory) / "counter"
++            path.write_bytes(b"8\n")
++            with mock.patch.object(exp.os, "replace", side_effect=OSError("simulated crash")):
++                with self.assertRaises(OSError):
++                    exp.PersistentCounter(path).allocate()
++            self.assertEqual(path.read_bytes(), b"8\n")
++            self.assertEqual(exp.PersistentCounter(path).allocate(), 9)
++
++    def test_directory_fsync_failure_creates_gap_not_reuse(self):
++        with tempfile.TemporaryDirectory() as directory:
++            path = Path(directory) / "counter"
++            real_fsync = os.fsync
++            count = 0
++
++            def fail_directory(fd):
++                nonlocal count
++                count += 1
++                if count == 2:
++                    raise OSError("directory fsync failed")
++                real_fsync(fd)
++
++            with mock.patch.object(exp.os, "fsync", side_effect=fail_directory):
++                with self.assertRaises(OSError):
++                    exp.PersistentCounter(path).allocate()
++            # 尚未向 Node 返回过1；原子替换已发生，下次保守跳到2。
++            self.assertEqual(exp.PersistentCounter(path).allocate(), 2)
++
++
++class CaptureTests(unittest.TestCase):
++    def test_boot_zero_never_relabelled_usedrefs_are_rows(self):
++        with tempfile.TemporaryDirectory() as directory:
++            output = Path(directory) / "capture"
++            used = (3, 0, 2, 9, 29, 1, 41, 7, 2.25, 123, 124, 125, 0.125, 9216, 4096, 1.0, 100.0, 0, 0)
++            old = frame(exp.POS, 1, 0, (3, 100, 1.0, 2.0, 1, 0))
++            source = old + frame(exp.BOOT_ACK, 2, 42, (42,))
++            source += frame(exp.USED_REF, 3, 42, used)
++            source += frame(exp.USED_REF, 4, 42, used[:1] + (1,) + used[2:])
++            with exp.CaptureWriter(output) as capture:
++                capture.ingest(source)
++            self.assertEqual((output / "raw.bin").read_bytes(), source)
++            with (output / "pos.csv").open() as file:
++                rows = list(csv.DictReader(file))
++            self.assertEqual(rows[0]["boot_id"], "0")
++            self.assertEqual(rows[0]["identity_valid"], "0")
++            with (output / "usedrefs.csv").open() as file:
++                rows = list(csv.DictReader(file))
++            self.assertEqual([r["ref_index"] for r in rows], ["0", "1"])
++            self.assertEqual([r["ref_count"] for r in rows], ["2", "2"])
++            self.assertEqual(rows[0]["scale"], "100.0")
++            self.assertEqual(rows[0]["identity_valid"], "1")
++            stats = json.loads((output / "statistics.json").read_text())
++            self.assertEqual(stats["identity_invalid_records"], 1)
++            self.assertEqual(stats["last_boot_ack"]["accepted_boot_id"], 42)
++            with self.assertRaises(FileExistsError):
++                exp.CaptureWriter(output)
++            self.assertEqual((output / "raw.bin").read_bytes(), source)
++
++    def test_hello_each_allocates_and_ack_does_not_rewrite(self):
++        with tempfile.TemporaryDirectory() as directory:
++            handler = exp.BootHandshake(exp.PersistentCounter(Path(directory) / "counter"))
++            decoder = exp.Decoder()
++            unassigned = decoder.feed(hello())[0]
++            self.assertEqual(handler.handle(unassigned), b"EXP_BOOT 1\n")
++            self.assertEqual(handler.handle(unassigned), b"EXP_BOOT 2\n")
++            ack = decoder.feed(frame(exp.BOOT_ACK, 2, 1, (1,)))[0]
++            self.assertIsNone(handler.handle(ack))
++            self.assertEqual(handler.stats["last_ack_boot_id"], 1)
++            self.assertEqual(unassigned.identity_valid, 0)
++            self.assertIsNone(handler.handle(decoder.feed(hello(3, 1))[0]))
++            self.assertEqual(handler.stats["boot_allocations"], 2)
++            self.assertEqual(exp.log_command(0), b"EXP_LOG 0\n")
++            self.assertEqual(exp.log_command(1), b"EXP_LOG 1\n")
++            with self.assertRaises(ValueError):
++                exp.log_command(2)
++
++    def test_mock_serial_ctrl_c_flushes(self):
++        class FakeSerial:
++            def __init__(self):
++                self.parts = iter((hello()[:7], hello()[7:], b"", frame(exp.BOOT_ACK, 2, 1, (1,))))
++                self.commands = []
++
++            def read(self, count):
++                try:
++                    return next(self.parts)
++                except StopIteration:
++                    raise KeyboardInterrupt
++
++            def write(self, data):
++                self.commands.append(data)
++                return len(data)
++
++        with tempfile.TemporaryDirectory() as directory:
++            output = Path(directory) / "capture"
++            stream = FakeSerial()
++            capture = exp.CaptureWriter(output)
++            exp.capture_stream(stream, capture, exp.PersistentCounter(Path(directory) / "counter"), enabled=0)
++            self.assertEqual(stream.commands, [b"EXP_LOG 0\n", b"EXP_BOOT 1\n"])
++            self.assertTrue(capture.closed)
++            self.assertEqual((output / "raw.bin").read_bytes(), hello() + frame(exp.BOOT_ACK, 2, 1, (1,)))
++            stats = json.loads((output / "statistics.json").read_text())
++            self.assertTrue(stats["interrupted"])
++            self.assertEqual(stats["boot_acks"], 1)
++            self.assertEqual(stats["boot_allocations"], 1)
++
++    def test_short_command_write_fails_but_id_not_recycled(self):
++        stream = mock.Mock()
++        stream.read.return_value = hello()
++        stream.write.return_value = 1
++        with tempfile.TemporaryDirectory() as directory:
++            capture = exp.CaptureWriter(Path(directory) / "capture")
++            counter = exp.PersistentCounter(Path(directory) / "counter")
++            with self.assertRaises(OSError):
++                exp.capture_stream(stream, capture, counter)
++            self.assertTrue(capture.closed)
++            self.assertEqual(counter.allocate(), 2)
++
++    def test_offline_cli_without_pyserial_and_no_overwrite(self):
++        with tempfile.TemporaryDirectory() as directory:
++            source = Path(directory) / "input.bin"
++            source.write_bytes(hello() + b"EXL")
++            output = Path(directory) / "decoded"
++            # -S 禁止 site-packages，保证离线不可能依赖已安装的 pyserial。
++            command = [sys.executable, "-B", "-S", str(SCRIPT), "--decode", str(source), "--output", str(output)]
++            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertEqual(json.loads(result.stdout)["truncated_frames"], 1)
++            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
++            self.assertEqual(result.returncode, 1)
++            self.assertEqual((output / "raw.bin").read_bytes(), source.read_bytes())
++
++
++class AcceptanceTests(unittest.TestCase):
++    def record(self, kind, boot=42, **changes):
++        values = {
++            exp.MEAS: (boot, 7, 1, 0xBEEF, 1, 100, 120, 1.0, 343.0, 2.5, 2.25, 0.0, 0, 1, 1),
++            exp.USED_REF: (1, 0, 1, 9, 29, 1, boot, 7, 2.25, 110, 100, 95,
++                           0.095, 9216, 4096, 1.0, 100.0, 0, 0),
++            exp.SOLVE: (1, 130, 9, 30, 1, 0, 2, 1, 0, 0xA1000501, 0x10001),
++            exp.POS: (1, 140, 1.0, 2.0, 1, 0),
++            exp.STATUS: (150, 0, 1024, 256, 11, 22, 33, 1, 1, 0xBEEF,
++                         0x10001, 100.0, 1, 0.0, 30, 10, 44),
++        }[kind]
++        fields = dict(zip(exp.SCHEMAS[kind][1], values))
++        fields.update(changes)
++        return kind, boot, tuple(fields[name] for name in exp.SCHEMAS[kind][1])
++
++    def check_capture(self, records, suffix=b""):
++        source = b"".join(frame(kind, seq, boot, values) for seq, (kind, boot, values)
++                          in enumerate(records, 1)) + suffix
++        with tempfile.TemporaryDirectory() as directory:
++            output = Path(directory) / "capture"
++            with exp.CaptureWriter(output) as capture:
++                for offset in range(0, len(source), 53):
++                    capture.ingest(source[offset:offset + 53])
++            saved = json.loads((output / "statistics.json").read_text())
++            self.assertEqual(saved, capture.statistics)
++            self.assertEqual((output / "raw.bin").read_bytes(), source)
++            self.assertEqual(sorted(p.name for p in output.iterdir()),
++                             ["meas.csv", "pos.csv", "raw.bin", "solve.csv", "statistics.json", "usedrefs.csv"])
++            return saved
++
++    def complete(self, **ref_changes):
++        return [self.record(exp.MEAS), self.record(exp.USED_REF, **ref_changes),
++                self.record(exp.SOLVE), self.record(exp.POS)]
++
++    def test_complete_cross_boot_and_arbitrary_arrival_order(self):
++        records = self.complete(measurement_boot_id=41)
++        records[0] = self.record(exp.MEAS, boot=41)
++        result = self.check_capture(list(reversed(records)))["acceptance"]
++        self.assertTrue(result["accepted"])
++        self.assertEqual(result["accepted_submitted_solves"], 1)
++        self.assertEqual(result["identity0_refs"], 0)
++        self.assertEqual(result["missing_measurements"], 0)
++        self.assertIsNone(result["pending"]["device_queue_drained"])
++
++    def test_usedref_identity_requires_both_boots_not_equality(self):
++        for boot, meas_boot, expected in ((0, 42, 0), (42, 0, 0), (42, 41, 1), (42, 42, 1)):
++            with self.subTest(boot=boot, meas_boot=meas_boot):
++                kind, header_boot, values = self.record(exp.USED_REF, boot=boot, measurement_boot_id=meas_boot)
++                decoder = exp.Decoder()
++                decoded = decoder.feed(frame(kind, 1, header_boot, values))[0]
++                self.assertEqual(decoded.identity_valid, expected)
++                self.assertEqual(decoded.fields["measurement_boot_id"], meas_boot)
++                self.assertEqual(decoder.stats["identity_invalid_records"], 1 - expected)
++
++    def test_startup_invalid_does_not_poison_later_solve_counts(self):
++        records = [self.record(exp.MEAS, boot=0), self.record(exp.USED_REF, measurement_boot_id=0),
++                   self.record(exp.SOLVE), self.record(exp.POS), self.record(exp.MEAS),
++                   self.record(exp.USED_REF, solve_id=2), self.record(exp.SOLVE, solve_id=2),
++                   self.record(exp.POS, solve_id=2)]
++        result = self.check_capture(records)["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual((result["accepted_solves"], result["rejected_solves"]), (1, 1))
++        self.assertEqual(result["identity0_records"], 2)
++        self.assertEqual(result["identity0_refs"], 1)
++        self.assertEqual(result["missing_measurements"], 0)
++
++    def test_all_submitted_reasons_allow_uwb_only(self):
++        for reason in (0, 5, 6, 7, 8):
++            with self.subTest(reason=reason):
++                records = [self.record(exp.SOLVE, reason_code=reason, win_us_valid_cnt=0,
++                                       win_uwb_valid_cnt=1, success=int(reason == 0)),
++                           self.record(exp.POS, output_valid=int(reason == 0), output_type=0 if reason == 0 else 2)]
++                result = self.check_capture(records)["acceptance"]
++                self.assertTrue(result["accepted"])
++                self.assertEqual(result["submitted_solves"], 1)
++                self.assertEqual(result["early_solves"], 0)
++                self.assertEqual(result["missing_refs"], 0)
++
++    def test_all_submitted_reasons_require_expected_refs(self):
++        for reason in (0, 5, 6, 7, 8):
++            with self.subTest(reason=reason):
++                result = self.check_capture([self.record(exp.SOLVE, reason_code=reason),
++                                             self.record(exp.POS)])["acceptance"]
++                self.assertFalse(result["accepted"])
++                self.assertEqual(result["submitted_solves"], 1)
++                self.assertEqual(result["missing_refs"], 1)
++
++    def test_early_reasons_ignore_window_count_but_forbid_refs(self):
++        for reason in (1, 2, 3, 4):
++            with self.subTest(reason=reason):
++                records = [self.record(exp.SOLVE, reason_code=reason, win_us_valid_cnt=97, success=0),
++                           self.record(exp.POS, output_valid=0, output_type=2)]
++                result = self.check_capture(records)["acceptance"]
++                self.assertTrue(result["accepted"])
++                self.assertEqual(result["accepted_early_solves"], 1)
++                self.assertEqual(result["missing_refs"], 0)
++                result = self.check_capture([self.record(exp.MEAS), self.record(exp.USED_REF)] + records)["acceptance"]
++                self.assertFalse(result["accepted"])
++                self.assertEqual(result["unexpected_refs"], 1)
++                self.assertEqual(result["ref_count_mismatches"], 0)
++
++    def test_reference_coverage_counts_duplicates_not_as_coverage(self):
++        records = [self.record(exp.MEAS), self.record(exp.USED_REF, ref_count=2),
++                   self.record(exp.USED_REF, ref_count=2),
++                   self.record(exp.SOLVE, win_us_valid_cnt=2), self.record(exp.POS)]
++        result = self.check_capture(records)["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["duplicate_refs"], 1)
++        self.assertEqual(result["missing_refs"], 1)
++        self.assertEqual(result["ref_count_mismatches"], 1)
++
++    def test_reference_count_disagreement_and_out_of_range(self):
++        records = [self.record(exp.MEAS), self.record(exp.USED_REF),
++                   self.record(exp.USED_REF, ref_index=1, ref_count=2),
++                   self.record(exp.SOLVE, win_us_valid_cnt=2), self.record(exp.POS)]
++        result = self.check_capture(records)["acceptance"]
++        self.assertEqual(result["inconsistent_ref_counts"], 1)
++        self.assertEqual(result["missing_refs"], 0)
++        self.assertFalse(result["accepted"])
++        result = self.check_capture(self.complete(ref_index=1))["acceptance"]
++        self.assertEqual(result["invalid_ref_indices"], 1)
++        self.assertEqual(result["missing_refs"], 1)
++        self.assertFalse(result["accepted"])
++        result = self.check_capture(self.complete(ref_count=0))["acceptance"]
++        self.assertEqual(result["invalid_ref_indices"], 1)
++        self.assertEqual(result["ref_count_mismatches"], 1)
++
++    def test_meas_key_includes_boot_and_duplicates_are_ambiguous(self):
++        records = self.complete()
++        records.insert(0, self.record(exp.MEAS, boot=41, dxy_m=99.0))
++        result = self.check_capture(records)["acceptance"]
++        self.assertTrue(result["accepted"])
++        self.assertEqual(result["unreferenced_measurements"], 1)
++        result = self.check_capture(self.complete() + [self.record(exp.MEAS)])["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["duplicate_measurements"], 1)
++        self.assertEqual(result["ambiguous_measurements"], 1)
++        result = self.check_capture(self.complete(measurement_boot_id=43))["acceptance"]
++        self.assertEqual(result["missing_measurements"], 1)
++        self.assertFalse(result["accepted"])
++        result = self.check_capture(self.complete(meas_id=8))["acceptance"]
++        self.assertEqual(result["missing_measurements"], 1)
++
++    def test_same_measurement_can_be_reused_across_solves_and_refs(self):
++        records = self.complete()
++        records += [self.record(exp.USED_REF, solve_id=2, ref_count=2),
++                    self.record(exp.USED_REF, solve_id=2, ref_count=2, ref_index=1),
++                    self.record(exp.SOLVE, solve_id=2, win_us_valid_cnt=2), self.record(exp.POS, solve_id=2)]
++        result = self.check_capture(records)["acceptance"]
++        self.assertTrue(result["accepted"])
++        self.assertEqual(result["accepted_solves"], 2)
++        self.assertEqual(result["duplicate_refs"], 0)
++
++    def test_provenance_matches_bs_distance_and_time(self):
++        changes = (({"bs_idx": 2}, "bs_idx_mismatches"),
++                   ({"dxy_m": 2.25002}, "dxy_mismatches"),
++                   ({"dxy_m": float("nan")}, "dxy_mismatches"),
++                   ({"dxy_m": float("inf")}, "dxy_mismatches"),
++                   ({"isr_ts_us": 101}, "isr_ts_mismatches"),
++                   ({"us_ts_us": 99}, "us_ts_mismatches"),
++                   ({"us_ts_us": 121}, "us_ts_mismatches"),
++                   ({"imu_ts_us": 131}, "solve_time_mismatches"))
++        for update, issue in changes:
++            with self.subTest(update=update):
++                result = self.check_capture(self.complete(**update))["acceptance"]
++                self.assertFalse(result["accepted"])
++                self.assertEqual(result[issue], 1)
++        result = self.check_capture(self.complete(dxy_m=2.250004))["acceptance"]
++        self.assertTrue(result["accepted"])
++        for timestamp in (100, 120):
++            self.assertTrue(self.check_capture(self.complete(us_ts_us=timestamp))["acceptance"]["accepted"])
++
++    def test_invalid_measurement_and_late_processing_rejected(self):
++        for change in ({"tof_valid": 0}, {"hdist_valid": 0}, {"status_code": 5}, {"proc_ts_us": 131}):
++            records = self.complete()
++            records[0] = self.record(exp.MEAS, **change)
++            result = self.check_capture(records)["acceptance"]
++            self.assertFalse(result["accepted"])
++            issue = "solve_time_mismatches" if "proc_ts_us" in change else "invalid_measurements"
++            self.assertEqual(result[issue], 1)
++
++    def test_missing_pos_or_solve_and_tail_remain_incomplete(self):
++        result = self.check_capture(self.complete()[:-1])["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["missing_pos"], 1)
++        self.assertEqual(result["pending"]["incomplete_groups"], 1)
++        self.assertIsNone(result["pending"]["capture_end_complete"])
++        records = self.complete()
++        del records[2]
++        result = self.check_capture(records)["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["missing_solve_for_refs"], 1)
++        self.assertEqual(result["missing_solve_for_pos"], 1)
++        self.assertEqual(result["orphan_ref_records"], 1)
++        self.assertEqual(result["orphan_pos_records"], 1)
++        self.assertEqual(result["solves_total"], 0)
++
++    def test_solve_key_uses_header_boot(self):
++        records = self.complete()
++        records[2] = self.record(exp.SOLVE, boot=41)
++        records[3] = self.record(exp.POS, boot=41)
++        result = self.check_capture(records)["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["missing_solve_for_refs"], 1)
++        self.assertEqual(result["missing_refs"], 1)
++        self.assertEqual(result["solve_groups"], 2)
++
++    def test_duplicate_solve_pos_unknown_reason_and_pos_time(self):
++        records = self.complete() + [self.record(exp.SOLVE), self.record(exp.POS)]
++        result = self.check_capture(records)["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["duplicate_solves"], 1)
++        self.assertEqual(result["duplicate_pos"], 1)
++        result = self.check_capture([self.record(exp.SOLVE, reason_code=9), self.record(exp.POS)])["acceptance"]
++        self.assertEqual(result["unknown_reason_solves"], 1)
++        self.assertFalse(result["accepted"])
++        result = self.check_capture(self.complete()[:-1] + [self.record(exp.POS, pos_ts_us=129)])["acceptance"]
++        self.assertEqual(result["solve_time_mismatches"], 1)
++
++    def test_transport_loss_does_not_erase_local_acceptance_counts(self):
++        bad = bytearray(frame(exp.TEXT, 5, 42, payload=b"broken"))
++        bad[-1] ^= 1
++        for suffix, key in ((b"EXL", "truncated_frames"), (bytes(bad), "crc_errors"),
++                            (frame(exp.TEXT, 6, 42, payload=b"gap"), "missing_records"),
++                            (frame(exp.TEXT, 4, 42, payload=b"duplicate"), "duplicate_sequences"),
++                            (frame(exp.TEXT, 3, 42, payload=b"backward"), "sequence_out_of_order"),
++                            (frame(exp.SOLVE, 5, 42, payload=b"short"), "schema_errors")):
++            with self.subTest(key=key):
++                result = self.check_capture(self.complete(), suffix)["acceptance"]
++                self.assertFalse(result["accepted"])
++                self.assertEqual(result["accepted_solves"], 1)
++                self.assertGreater(result["transport_errors"][key], 0)
++
++    def test_status_keeps_config_and_rejected_measurement_counts_separate(self):
++        stats = self.check_capture(self.complete() + [self.record(exp.STATUS)])
++        self.assertTrue(stats["acceptance"]["accepted"])
++        self.assertEqual(stats["last_status"]["duplicatemap"], 33)
++        self.assertEqual(stats["last_status"]["config_duplicate_count"], 44)
++        self.assertEqual(stats["acceptance"]["pending"]["last_status_queuebytes"], 256)
++        stats = self.check_capture(self.complete() + [self.record(exp.STATUS, dropcount=3),
++                                                    self.record(exp.STATUS, boot=43, dropcount=0, enable=0)])
++        self.assertFalse(stats["acceptance"]["accepted"])
++        self.assertEqual(stats["status_dropcount_max"], 3)
++        self.assertEqual(stats["status_samples"], 2)
++        self.assertTrue(stats["logging_disabled_observed"])
++        self.assertEqual(stats["acceptance"]["accepted_solves"], 1)
++
++    def test_measurement_gaps_are_not_confused_with_log_sequence_gaps(self):
++        records = self.complete() + [self.record(exp.MEAS, meas_id=9)]
++        result = self.check_capture(records)["acceptance"]
++        self.assertEqual(result["measurement_id_gaps"], 1)
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["accepted_solves"], 1)
++        self.assertEqual(result["transport_errors"], {"measurement_id_gaps": 1})
++
++    def test_empty_capture_and_bounded_rejection_examples(self):
++        result = self.check_capture([])["acceptance"]
++        self.assertFalse(result["accepted"])
++        self.assertEqual(result["solves_total"], 0)
++        records = [self.record(exp.SOLVE, solve_id=n) for n in range(100)]
++        result = self.check_capture(records)["acceptance"]
++        self.assertEqual(result["rejected_solves"], 100)
++        self.assertEqual(len(result["rejected_group_examples"]), 20)
++        self.assertEqual(result["missing_pos"], 100)
++
++
++if __name__ == "__main__":
++    unittest.main()
+--- /dev/null
++++ b/tests/test_exp_logger.py
+@@ -0,0 +1,178 @@
++"""编译真实 exp_log.c 并逐字节对照 Python 解码器；仅模拟 BSP 寄存器/IRQ。"""
++import importlib.util
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++ROOT = Path(__file__).resolve().parents[1]
++SOURCE = ROOT / "vitis" / "Node" / "src" / "exp_log.c"
++INCLUDE = ROOT / "vitis" / "Node" / "inc"
++HARNESS = ROOT / "tests" / "exp_logger_harness.c"
++spec = importlib.util.spec_from_file_location("exp_capture_logger_test", ROOT / "tools" / "exp_capture.py")
++exp = importlib.util.module_from_spec(spec)
++sys.modules[spec.name] = exp
++spec.loader.exec_module(exp)
++
++# 临时 BSP 壳使用真实 exp_irq.h，保证测试的是生产 IRQ 嵌套逻辑而非替代实现。
++MOCK_EXCEPTION = """
++#ifndef MOCK_XIL_EXCEPTION_H
++#define MOCK_XIL_EXCEPTION_H
++#include <stdint.h>
++#define XIL_EXCEPTION_IRQ 0x80u
++uint32_t mock_mfcpsr(void);
++void mock_disable(void);
++void mock_enable(void);
++#define mfcpsr() mock_mfcpsr()
++#define Xil_ExceptionDisable() mock_disable()
++#define Xil_ExceptionEnable() mock_enable()
++#endif
++"""
++MOCK_IO = """
++#ifndef MOCK_XIL_IO_H
++#define MOCK_XIL_IO_H
++#include <stdint.h>
++uint32_t Xil_In32(uintptr_t address);
++void Xil_Out32(uintptr_t address, uint32_t value);
++#endif
++"""
++
++
++class LoggerTests(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        compiler = shutil.which("cc")
++        if not compiler:
++            raise unittest.SkipTest("缺少宿主 C 编译器，未运行 logger mock")
++        cls.temp = tempfile.TemporaryDirectory()
++        cls.addClassCleanup(cls.temp.cleanup)
++        directory = Path(cls.temp.name)
++        (directory / "xil_exception.h").write_text(MOCK_EXCEPTION)
++        (directory / "xil_io.h").write_text(MOCK_IO)
++        (directory / "bs_group.h").write_text(
++            "#include <stdint.h>\nuint32_t bs_group_duplicate_config_count(void);\n")
++        cls.executable = directory / "logger_mock"
++        command = [compiler, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fstack-usage",
++                   "-I", str(directory), "-I", str(INCLUDE), str(SOURCE), str(HARNESS), "-o", str(cls.executable)]
++        result = subprocess.run(command, cwd=directory, capture_output=True, text=True, timeout=30)
++        if result.returncode:
++            raise RuntimeError(result.stderr)
++
++    def run_case(self, name):
++        process = subprocess.run([str(self.executable), name], capture_output=True, timeout=10)
++        self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
++        decoder = exp.Decoder()
++        # 刻意让所有输出跨越帧头/浮点/CRC边界，兼验 C 环回绕序列化。
++        frames = []
++        for offset in range(0, len(process.stdout), 13):
++            frames.extend(decoder.feed(process.stdout[offset:offset + 13]))
++        frames.extend(decoder.finish())
++        for key in ("crc_errors", "schema_errors", "discarded_bytes", "truncated_frames", "oversize_lengths"):
++            self.assertEqual(decoder.stats[key], 0, key)
++        return frames, decoder
++
++    def test_c_and_python_all_field_encoding(self):
++        frames, decoder = self.run_case("schema")
++        grouped = {kind: [f for f in frames if f.record_type == kind] for kind in range(1, 9)}
++        self.assertEqual({k: len(v) for k, v in grouped.items()}, {1: 2, 2: 1, 3: 2, 4: 1, 5: 2, 6: 2, 7: 1, 8: 1})
++        meas = grouped[exp.MEAS][0]
++        expected_meas = (0, 0x12345678, 3, 0xABCD, -1, 0x0102030405060708,
++                         0x1122334455667788, 1.25, 343.0, 2.5, -2.25, 0.5, 2, 0, 1)
++        self.assertEqual(meas.payload, exp.SCHEMAS[exp.MEAS][0].pack(*expected_meas))
++        self.assertEqual([f.boot_id for f in grouped[exp.MEAS]], [0, 0])
++        self.assertEqual(grouped[exp.SOLVE][0].payload, exp.SCHEMAS[exp.SOLVE][0].pack(
++            9, 0x123456789ABCDEF0, 123, 30, 257, 258, 0x81, 1, 2, 0x89ABCDEF, 0x10001))
++        for index, item in enumerate(grouped[exp.USED_REF]):
++            self.assertEqual(item.payload, exp.SCHEMAS[exp.USED_REF][0].pack(
++                9, index, 2, 0x10203040, 29, 7, 41 if index else 0, 0x12345678, -2.25,
++                11, 12, 13, 0.125, -9216, 4096, 1.0, 100.0, 0, 0))
++            self.assertEqual(item.boot_id, 42)
++            self.assertEqual(item.identity_valid, index)
++            self.assertEqual(item.payload[14:22].hex(),
++                             "2900000078563412" if index else "0000000078563412")
++        self.assertEqual(grouped[exp.POS][0].payload, exp.SCHEMAS[exp.POS][0].pack(
++            9, 0x1122334455667788, 1.5, -2.75, 1, 0))
++        self.assertEqual(grouped[exp.BOOT_ACK][0].payload, b"*\x00\x00\x00")
++        self.assertEqual([(f.boot_id, f.payload) for f in grouped[exp.TEXT]], [(0, b"L"), (42, b"ok\n")])
++        hello = grouped[exp.HELLO][0]
++        self.assertEqual(hello.payload, exp.SCHEMAS[exp.HELLO][0].pack(
++            0xBEEF, 0, 0, 1, 0x10001, 100.0, 1, 0.0, 30, 10))
++        first, last = grouped[exp.STATUS]
++        self.assertEqual(first.payload, exp.SCHEMAS[exp.STATUS][0].pack(
++            0, 0, 52, 52, 11, 22, 33, 1, 0, 0xBEEF, 0x10001, 100.0, 1, 0.0, 30, 10, 44))
++        self.assertEqual(last.payload[-4:], b"\x2c\x00\x00\x00")
++        self.assertEqual(last.fields["config_duplicate_count"], 44)
++        self.assertEqual(last.fields["duplicatemap"], 33)
++        self.assertEqual(last.fields["enable"], 0)
++        self.assertEqual(last.fields["bootready"], 1)
++        self.assertEqual(last.fields["node_addr"], 0xBEEF)
++        self.assertEqual(decoder.stats["sequence_gaps"], 0)
++
++    def test_handshake_disabled_toggle_reject_and_repeat_ack(self):
++        frames, _ = self.run_case("handshake")
++        hellos = [f for f in frames if f.record_type == exp.HELLO]
++        self.assertEqual([f.fields["uptime_us"] for f in hellos], [0, 1000000])
++        self.assertTrue(all(f.fields["enable"] == 0 and f.boot_id == 0 for f in hellos))
++        acks = [f for f in frames if f.record_type == exp.BOOT_ACK]
++        self.assertEqual([f.boot_id for f in acks], [42, 42])
++        self.assertEqual(len([f for f in frames if f.record_type == exp.MEAS]), 1)
++        self.assertEqual([f.payload for f in frames if f.record_type == exp.TEXT], [b"y\n"])
++        statuses = [f for f in frames if f.record_type == exp.STATUS]
++        self.assertEqual([f.fields["uptime_us"] for f in statuses], [0, 1000000, 2000000, 3000000])
++        self.assertEqual([f.fields["bootready"] for f in statuses], [0, 0, 1, 1])
++
++    def test_nonblocking_drop_new_ring_wrap_and_disabled_drain(self):
++        frames, decoder = self.run_case("overflow")
++        measurements = [f for f in frames if f.record_type == exp.MEAS]
++        self.assertEqual(len(measurements), 924)
++        self.assertTrue(all(f.fields["meas_id"] == 0x12345678 for f in measurements[:-1]))
++        self.assertEqual(measurements[-1].fields["meas_id"], 99)
++        self.assertEqual(decoder.stats["missing_records"], 77)
++        self.assertEqual(decoder.stats["sequence_gaps"], 1)
++        status = [f for f in frames if f.record_type == exp.STATUS][-1]
++        self.assertEqual(status.fields["highwater"], 65533)
++        self.assertEqual(status.fields["dropcount"], 77)
++
++    def test_full_64k_capacity_and_entire_record_drop(self):
++        frames, decoder = self.run_case("full")
++        texts = [f for f in frames if f.record_type == exp.TEXT]
++        self.assertEqual(len(texts), 1025)
++        self.assertTrue(all(f.payload == b"t" * 43 + b"\n" for f in texts[:-1]))
++        self.assertEqual(texts[-1].payload, b"\n")
++        self.assertEqual(decoder.stats["missing_records"], 1)
++
++    def test_stdout_chunking_no_raw_bytes(self):
++        frames, _ = self.run_case("text")
++        texts = [f.payload for f in frames if f.record_type == exp.TEXT]
++        self.assertEqual(list(map(len, texts)), [128, 128, 45, 1])
++        self.assertEqual(b"".join(texts), b"a" * 300 + b"\nz")
++
++    def test_real_irq_header_nested_state_preservation(self):
++        frames, _ = self.run_case("irq")
++        self.assertTrue(any(f.record_type == exp.MEAS for f in frames))
++        self.assertTrue(any(f.payload == b"i\n" for f in frames if f.record_type == exp.TEXT))
++
++    def test_uint32_max_boot_id(self):
++        frames, _ = self.run_case("maxid")
++        acks = [f for f in frames if f.record_type == exp.BOOT_ACK]
++        self.assertEqual([f.boot_id for f in acks], [0xFFFFFFFF])
++        self.assertFalse(any(f.record_type == exp.HELLO for f in frames))
++
++    def test_no_large_stack_objects(self):
++        usage_files = list(Path(self.temp.name).glob("*exp_log.su"))
++        self.assertTrue(usage_files)
++        entries = []
++        for file in usage_files:
++            for line in file.read_text().splitlines():
++                location, size, allocation = line.split("\t")
++                entries.append((location.rsplit(":", 1)[-1], int(size), allocation))
++        self.assertTrue(entries)
++        # 这里是宿主 -O2 栈帧证据，不冒充 ARM 链接器/1024B IRQ栈的实测证明。
++        self.assertLessEqual(max(size for _, size, _ in entries), 256, entries)
++        self.assertTrue(all(allocation == "static" for _, _, allocation in entries), entries)
++
++
++if __name__ == "__main__":
++    unittest.main()
+--- /dev/null
++++ b/tests/test_exp_ps.c
+@@ -0,0 +1,598 @@
++/* Host mocks test the actual PS sources, not ARM timing or PL mathematics. */
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "img_opt.h"
++#include "sound_speed.h"
++#include "bs_group.h"
++#include "us_locator.h"
++#include "exp_irq.h"
++#include "axi_timer.h"
++#include "bram.h"
++
++#define CHECK(expr) do { if (!(expr)) { \
++    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr); \
++    exit(1); } } while (0)
++#define NEAR(a, b) CHECK(fabsf((a) - (b)) < 0.0001f)
++#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
++#define GOOD_STATUS (IMG_STATUS_VERSION_V1 | IMG_STATUS_EST_VALID | \
++                     IMG_STATUS_CONVERGED | (3u << IMG_STATUS_ITER_SHIFT))
++#define LOG_CAP 4096u
++#define WRITE_CAP 20000u
++
++/* 固定偏移来自硬件接口契约；不引用生产文件内部宏，能发现地址回归。 */
++enum { R_CTRL=0, R_STATUS=4, R_MI=0x1c, R_US_SCALE=0x28, R_STOP=0x40,
++       R_X=0x90, R_Y=0x94, R_VEL=0x100, R_VVALID=0x200,
++       R_US=0x300, R_UVALID=0x500, R_UTIME=0x700, R_UWB=0x900, R_WVALID=0xb00 };
++typedef struct { UINTPTR address; u32 value; } MmioWrite;
++static MmioWrite writes[WRITE_CAP];
++static size_t write_count;
++static u32 registers[1024];
++static u32 ctrl_sequence[16];
++static size_t ctrl_len, ctrl_pos, ctrl_reads, status_reads, estimate_reads;
++static u32 mock_status = GOOD_STATUS;
++static void (*first_write_hook)(void);
++static u32 irq_state = 0x13u;
++static unsigned irq_disable_count, irq_enable_count;
++static uint64_t now_us = 9000000u;
++static BsEntry stations[BS_GROUP_SIZE];
++static uint8_t station_count, null_station_mask, current_slot;
++static float peak_tof = 10.0f;
++static unsigned pcm_read_count;
++static exp_meas_record_t meas_logs[LOG_CAP];
++static exp_solve_record_t solve_logs[LOG_CAP];
++static exp_used_ref_t refs[LOG_CAP];
++static size_t meas_count, solve_count, ref_count, log_calls, log_suppressed;
++static uint32_t slot_counts[3];
++volatile uint8_t g_exp_log_enable = 1;
++volatile uint32_t g_boot_id = 0x31415926u;
++LoraConfig lora_config = { .address = 0x1000 };
++static uint8_t pri_packet[512];
++static uint16_t pri_len;
++static unsigned pri_count, wave_count;
++static struct { uint16_t self, bs; float tof; uint8_t index, mask; } raw_reports[16];
++static size_t raw_count;
++
++/* 由生产 main.c 的真实 for 循环生成；只去掉外层调度和硬件启动。 */
++void ps_report_latest(void);
++void IntrHandler(void);
++
++/* 保存/恢复真实 exp_irq.h 所调用的主机 CPSR，保留除 IRQ 位之外的所有位。 */
++u32 mfcpsr(void) { return irq_state; }
++void Xil_ExceptionDisable(void) { irq_state |= XIL_EXCEPTION_IRQ; irq_disable_count++; }
++void Xil_ExceptionEnable(void) { irq_state &= ~XIL_EXCEPTION_IRQ; irq_enable_count++; }
++uint64_t timestamp_now_us(void) { return now_us; }
++void xil_printf(const char *format, ...) { (void)format; }
++uint8_t bs_group_get_count(void) { return station_count; }
++const BsEntry *bs_group_get(uint8_t index)
++{
++    return index < station_count && !(null_station_mask & (1u << index)) ?
++           &stations[index] : NULL;
++}
++uint8_t slot_ctrl_bs_get_acoustic_slot(void) { return current_slot; }
++void XScuGic_SetPriorityTriggerType(XScuGic *p, u32 id, u8 priority, u8 trigger)
++{ (void)p; (void)id; (void)priority; (void)trigger; }
++int XScuGic_Connect(XScuGic *p, u32 id, Xil_ExceptionHandler handler, void *arg)
++{ (void)p; (void)id; (void)handler; (void)arg; return XST_SUCCESS; }
++void XScuGic_Enable(XScuGic *p, u32 id) { (void)p; (void)id; }
++
++/* 峰检测不属于本测试；保留真实 bram_read_process 的搬运与身份传递。 */
++float calculate_distance(int32_t *pcm, int count, ConfigParams *params)
++{
++    (void)params;
++    CHECK(count == DATA_NUM && pcm[0] == -1 && pcm[count-1] == -1);
++    return peak_tof;
++}
++
++/* 注入点严格为本次提交第一个 AXI 写；hook 先清空，避免重入再次注入。 */
++void Xil_Out32(UINTPTR address, u32 value)
++{
++    CHECK(address >= IMG_OPT_BASE && address < IMG_OPT_BASE + sizeof(registers));
++    CHECK((address & 3u) == 0 && write_count < WRITE_CAP);
++    writes[write_count++] = (MmioWrite){address, value};
++    registers[(address - IMG_OPT_BASE) / 4] = value;
++    if (first_write_hook) {
++        void (*hook)(void) = first_write_hook;
++        first_write_hook = NULL;
++        hook();
++    }
++}
++
++/* CTRL 是可编程的读序列而不是写回值，允许模拟旧 DONE 延迟清零。 */
++u32 Xil_In32(UINTPTR address)
++{
++    if (address >= XPAR_BRAM_0_BASEADDR + 4 &&
++        address <= XPAR_BRAM_0_BASEADDR + DATA_NUM * 4) {
++        pcm_read_count++;
++        return 0xffffff00u;
++    }
++    CHECK(address >= IMG_OPT_BASE && address < IMG_OPT_BASE + sizeof(registers));
++    switch (address - IMG_OPT_BASE) {
++    case R_CTRL:
++        ctrl_reads++;
++        CHECK(ctrl_len > 0);
++        if (ctrl_pos < ctrl_len) return ctrl_sequence[ctrl_pos++];
++        return ctrl_sequence[ctrl_len - 1];
++    case R_STATUS: status_reads++; return mock_status;
++    case R_X: estimate_reads++; return (u32)(int32_t)-8192;
++    case R_Y: estimate_reads++; return 12288u;
++    default: return registers[(address - IMG_OPT_BASE) / 4];
++    }
++}
++
++/* logger mock 同时记录调用次数和 enable 后的接受记录；不链接未完成 exp_log.c。 */
++static int log_accept(void)
++{
++    log_calls++;
++    if (!g_exp_log_enable) { log_suppressed++; return 0; }
++    return 1;
++}
++void exp_log_meas(const exp_meas_record_t *r)
++{ if (log_accept()) { CHECK(meas_count < LOG_CAP); meas_logs[meas_count++] = *r; } }
++void exp_log_solve(const exp_solve_record_t *r)
++{ if (log_accept()) { CHECK(solve_count < LOG_CAP); solve_logs[solve_count++] = *r; } }
++void exp_log_used_ref(const exp_used_ref_t *r)
++{ if (log_accept()) { CHECK(ref_count < LOG_CAP); refs[ref_count++] = *r; } }
++void exp_log_set_slot_counters(uint32_t a, uint32_t b, uint32_t c)
++{ slot_counts[0] = a; slot_counts[1] = b; slot_counts[2] = c; }
++int uart1_enqueue_pri_packet(const uint8_t *p, uint16_t len)
++{
++    CHECK(len <= sizeof(pri_packet));
++    memcpy(pri_packet, p, len); pri_len = len; pri_count++;
++    return XST_SUCCESS;
++}
++int uart1_enqueue_wave_packet(const uint8_t *p, uint16_t len)
++{ (void)p; (void)len; wave_count++; return XST_SUCCESS; }
++int lora_send_raw_tof(uint16_t self, uint16_t bs, float tof, uint8_t index, uint8_t mask)
++{
++    CHECK(raw_count < ARRAY_LEN(raw_reports));
++    raw_reports[raw_count].self = self; raw_reports[raw_count].bs = bs;
++    raw_reports[raw_count].tof = tof; raw_reports[raw_count].index = index;
++    raw_reports[raw_count++].mask = mask;
++    return XST_SUCCESS;
++}
++
++/* 清观察结果而不重置生产模块，便于检测被消费版本和下一次提交。 */
++static void clear_observation(void)
++{
++    write_count = meas_count = solve_count = ref_count = 0;
++    log_calls = log_suppressed = 0;
++    ctrl_pos = ctrl_reads = status_reads = estimate_reads = 0;
++    raw_count = 0;
++}
++static void done_script(const u32 *values, size_t count)
++{
++    CHECK(count && count <= ARRAY_LEN(ctrl_sequence));
++    memcpy(ctrl_sequence, values, count * sizeof(*values));
++    ctrl_len = count; ctrl_pos = ctrl_reads = 0;
++}
++static void ready_pl(void)
++{
++    const u32 values[] = {0, 0, 2};
++    done_script(values, ARRAY_LEN(values)); mock_status = GOOD_STATUS;
++}
++static u32 reg_value(unsigned offset) { return registers[offset / 4]; }
++
++/* 所有常规场景从禁用、空窗口开始；每个 CLI 用例还拥有独立进程的静态状态。 */
++static void setup(void)
++{
++    first_write_hook = NULL;
++    irq_state = 0x13u;
++    g_exp_log_enable = 1;
++    now_us = 9000000u;
++    station_count = BS_GROUP_SIZE; null_station_mask = 0;
++    for (uint8_t a = 0; a < BS_GROUP_SIZE; a++)
++        stations[a] = (BsEntry){ .addr = (uint16_t)(0x20 + a),
++                                .x = (float)a, .y = 2.0f, .z = 0.0f,
++                                .acoustic_slot = a };
++    sound_speed_init(); us_ls_core_init(); us_locator_init();
++    img_opt_init(); ready_pl(); clear_observation();
++}
++
++/* 边界夹具以整数米给出独立 Q12 期望，不复刻生产 q16 转换公式。
++ * 每帧使用不同的合成 boot ID，专门检验身份来自窗口快照而非当前全局变量；
++ * 这不是声称一次真实设备运行会跨 boot 混用窗口。 */
++static void add_frame(unsigned n, int with_us)
++{
++    uint64_t ts = 1000000u + n * 20000u;
++    img_opt_update_vel(ts, 0.5f + (float)n, (float)(n + 1), -(float)(n + 1));
++    if (with_us)
++        img_opt_set_us(n % 4, (float)(n + 2), ts - 10000u,
++                       ts - 12000u, g_boot_id + n, 100u + n, 1);
++}
++static img_opt_result_t submit_expect(img_opt_fail_reason_t reason, unsigned nrefs)
++{
++    size_t old_solve = solve_count, old_ref = ref_count;
++    u32 before_irq = irq_state;
++    img_opt_result_t result = img_opt_submit_ex();
++    CHECK(irq_state == before_irq);
++    CHECK(result.reason == reason && result.output_valid == (reason == OPT_OK));
++    CHECK(solve_count == old_solve + 1 && ref_count == old_ref + nrefs);
++    const exp_solve_record_t *log = &solve_logs[old_solve];
++    CHECK(log->solve_id == result.solve_id && log->solve_ts_us == now_us);
++    CHECK(log->success == result.output_valid && log->reason_code == reason);
++    CHECK(log->pl_status_raw == result.pl_status_raw && log->config_ver == EXP_CONFIG_VER);
++    if (old_solve) CHECK(result.solve_id > solve_logs[old_solve-1].solve_id);
++    for (size_t i = old_ref; i < ref_count; i++) {
++        CHECK(refs[i].solve_id == result.solve_id);
++        CHECK(refs[i].meas_boot_id != 0);
++        CHECK(refs[i].ref_index == i - old_ref && refs[i].ref_count == nrefs);
++    }
++    return result;
++}
++
++/* strictslot 无回退：非法、未匹配和重复各自计数，合法匹配不能污染计数。 */
++static void test_strictslot(void)
++{
++    setup();
++    uint32_t a0, b0, c0, a, b, c;
++    sound_measure_get_map_counts(&a0, &b0, &c0);
++    CHECK(sound_measure_get_sender_by_slot(4) == 0);
++    CHECK(sound_measure_get_sender_by_slot(255) == 0);
++    station_count = 0;
++    CHECK(sound_measure_get_sender_by_slot(0) == 0);
++    station_count = 2; stations[0].acoustic_slot = 2; stations[1].acoustic_slot = 2;
++    CHECK(sound_measure_get_sender_by_slot(0) == 0);
++    CHECK(sound_measure_get_sender_by_slot(2) == 0);
++    stations[1].addr = stations[0].addr;
++    CHECK(sound_measure_get_sender_by_slot(2) == 0); /* 同地址重复仍是歧义 */
++    null_station_mask = 2;
++    CHECK(sound_measure_get_sender_by_slot(2) == stations[0].addr);
++    stations[0].addr = 0;
++    CHECK(sound_measure_get_sender_by_slot(2) == 0);
++    sound_measure_get_map_counts(&a, &b, &c);
++    CHECK(a - a0 == 2 && b - b0 == 3 && c - c0 == 2);
++    stations[0].addr = 0x34;
++    CHECK(sound_measure_get_sender_by_slot(2) == 0x34);
++    sound_measure_get_map_counts(&a, &b, &c);
++    CHECK(a - a0 == 2 && b - b0 == 3 && c - c0 == 2);
++}
++
++/* 每条路径必须恰好一个 LOG_MEAS，身份/ISR 时间不能被处理时钟覆盖。 */
++static exp_meas_record_t measure(uint32_t id, uint16_t addr, float tof, uint8_t status)
++{
++    /* 身份里的 boot 与当前全局 boot 故意不同，防止日志从全局重建错误身份。 */
++    WaveMeasurementIdentity identity = { .boot_id=g_boot_id ^ 0x100u, .measurement_id=id,
++        .device_tick_us=8000000u+id, .node_addr=0x1000, .bs_addr=addr, .acoustic_slot=2 };
++    exp_meas_record_t r;
++    memset(&r, 0xa5, sizeof(r));
++    size_t before = meas_count;
++    us_locator_on_tof(&identity, tof, 8500000u+id, &r);
++    CHECK(meas_count == before + 1);
++    CHECK(memcmp(&r, &meas_logs[before], sizeof(r)) == 0);
++    CHECK(r.boot_id == identity.boot_id && r.meas_id == id && r.bs_addr == addr);
++    CHECK(r.slot_id == 2 && r.isr_ts_us == 8000000u+id && r.proc_ts_us == now_us);
++    CHECK(r.status_code == status && r.z_tag_m == Z_TAG);
++    if (r.bs_idx >= 0) {
++        const us_latest_measurement_t *latest = &g_us_latest[(unsigned)r.bs_idx];
++        CHECK(latest->boot_id == r.boot_id && latest->meas_id == id);
++        CHECK(latest->rx_ts_us == r.isr_ts_us && latest->bs_addr == addr);
++        CHECK(latest->tof_valid == r.tof_valid && latest->hdist_valid == r.hdist_valid);
++        CHECK(!latest->reported_flag);
++    }
++    return r;
++}
++static void test_meas_paths(void)
++{
++    setup();
++    exp_meas_record_t r = measure(1, 0, 10.0f, EXP_MEAS_INVALID_SLOT_MAP);
++    CHECK(r.bs_idx == -1 && r.tof_valid && !r.hdist_valid && isnan(r.d3d_m));
++    r = measure(2, 0x777, 10.0f, EXP_MEAS_UNKNOWN_BS);
++    CHECK(r.bs_idx == -1 && r.tof_valid && !r.hdist_valid && isnan(r.dxy_m));
++    const float bad[] = {NAN, 0.0f, -1.0f, INFINITY};
++    for (size_t i = 0; i < ARRAY_LEN(bad); i++) {
++        r = measure(3+(uint32_t)i, stations[0].addr, bad[i], EXP_MEAS_NO_PEAK);
++        CHECK(!r.tof_valid && !r.hdist_valid && isnan(r.d3d_m));
++        ps_report_latest(); CHECK(raw_count == 0);
++    }
++    r = measure(7, stations[0].addr, 10.0f, EXP_MEAS_OPT_DISABLED);
++    CHECK(r.tof_valid && r.hdist_valid && write_count == 0);
++    NEAR(r.sound_speed_mps, SOUND_SPEED_DEFAULT); NEAR(r.d3d_m, 3.455f);
++    ps_report_latest(); CHECK(raw_count == 0);
++    img_opt_enable(); add_frame(0, 0);
++    stations[0].z = 10.0f;
++    r = measure(8, stations[0].addr, 1.0f, EXP_MEAS_HDIST_INVALID);
++    CHECK(r.tof_valid && !r.hdist_valid && r.dxy_m == 0.0f);
++    ps_report_latest();
++    CHECK(raw_count == 1 && raw_reports[0].mask == 0 && raw_reports[0].index == 0);
++    CHECK(raw_reports[0].self == lora_config.address && raw_reports[0].bs == stations[0].addr);
++    NEAR(raw_reports[0].tof, 1.0f);
++    ps_report_latest(); CHECK(raw_count == 1); /* 同一个 latest 只上报一次 */
++    clear_observation(); submit_expect(OPT_FAIL_NO_ANCHOR, 0); CHECK(write_count == 0);
++    stations[0].z = 0;
++    r = measure(9, stations[0].addr, 10.0f, EXP_MEAS_OK);
++    CHECK(r.tof_valid && r.hdist_valid);
++    ps_report_latest(); CHECK(raw_count == 1 && raw_reports[0].mask == 1);
++    NEAR(raw_reports[0].tof, 10.0f);
++    clear_observation(); ready_pl(); submit_expect(OPT_OK, 1);
++    CHECK(refs[0].meas_id == 9 && refs[0].isr_ts_us == 8000009u);
++    CHECK(refs[0].meas_boot_id == (g_boot_id ^ 0x100u));
++    CHECK(refs[0].us_ts_us == 8500009u && refs[0].imu_ts_us == 1000000u);
++    NEAR(refs[0].dxy_m, r.dxy_m);
++    /* 后续无峰也必须覆盖 latest，而不是重复上报上一次有效 TOF。 */
++    measure(10, stations[0].addr, NAN, EXP_MEAS_NO_PEAK);
++    ps_report_latest(); CHECK(raw_count == 0 && g_us_latest[0].reported_flag);
++}
++
++/* 全部 submit reason，包括 EST_VALID 缺失、旧版本、两个超时等待阶段。 */
++static void test_submit_paths(void)
++{
++    setup();
++    img_opt_result_t r = submit_expect(OPT_FAIL_DISABLED, 0);
++    CHECK(isnan(r.x) && isnan(r.y) && write_count == 0);
++    img_opt_enable(); submit_expect(OPT_FAIL_EMPTY_WIN, 0); CHECK(write_count == 0);
++    add_frame(0, 0); submit_expect(OPT_FAIL_NO_ANCHOR, 0); CHECK(write_count == 0);
++    img_opt_set_us(0, 2.0f, 990000, 988000, g_boot_id, 100, 1);
++    const u32 never_done[] = {0}; done_script(never_done, 1);
++    r = submit_expect(OPT_FAIL_PL_TIMEOUT, 1);
++    CHECK(ctrl_reads >= 3000000 && estimate_reads == 0 && isnan(r.x));
++    ready_pl(); r = submit_expect(OPT_OK, 1); /* 超时不能消费版本 */
++    CHECK(r.iter_used == 3); NEAR(r.x, -2.0f); NEAR(r.y, 3.0f);
++    clear_observation(); submit_expect(OPT_FAIL_NO_NEW_REV, 0);
++    CHECK(write_count == 0 && ctrl_reads == 0);
++
++    const struct { u32 status; img_opt_fail_reason_t reason; } cases[] = {
++        {7u, OPT_FAIL_PL_STATUS_UNSUPPORTED},
++        {0xa2000700u, OPT_FAIL_PL_STATUS_UNSUPPORTED},
++        {GOOD_STATUS | IMG_STATUS_SOLVER_FAIL, OPT_FAIL_PL_NUMERICAL},
++        {IMG_STATUS_VERSION_V1 | IMG_STATUS_EST_VALID, OPT_FAIL_NOT_CONVERGED},
++        {IMG_STATUS_VERSION_V1 | IMG_STATUS_CONVERGED, OPT_FAIL_PL_NUMERICAL},
++        {GOOD_STATUS, OPT_OK},
++    };
++    for (size_t i = 0; i < ARRAY_LEN(cases); i++) {
++        img_opt_enable(); add_frame(0, 1); clear_observation(); ready_pl();
++        mock_status = cases[i].status;
++        r = submit_expect(cases[i].reason, 1);
++        CHECK(r.pl_status_raw == cases[i].status && estimate_reads == 2);
++        if (i == 0) CHECK(r.iter_used == 7);
++        CHECK(solve_logs[0].win_imu_count == 1 && solve_logs[0].win_us_valid_cnt == 1);
++        clear_observation(); submit_expect(OPT_FAIL_NO_NEW_REV, 0); CHECK(write_count == 0);
++    }
++    img_opt_enable(); add_frame(0, 1); clear_observation();
++    const u32 stuck_old[] = {2}; done_script(stuck_old, 1);
++    submit_expect(OPT_FAIL_PL_TIMEOUT, 1);
++    CHECK(ctrl_reads >= 3000000 && estimate_reads == 0);
++    /* UWB-only 也属于有 anchor；不应伪造超声 USED_REFS。 */
++    img_opt_enable(); add_frame(0, 0); img_opt_set_uwb(2, 3.0f, 1);
++    clear_observation(); ready_pl(); submit_expect(OPT_OK, 0);
++    CHECK(solve_logs[0].win_uwb_valid_cnt == 1 && solve_logs[0].active_us_mask == 0);
++}
++
++/* 常量作为独立的回归期望：raw STOP=1，不是再次量化；US scale 保持 100。 */
++static void test_init_constants(void)
++{
++    setup(); clear_observation(); img_opt_init();
++    CHECK(write_count == 13 && reg_value(R_STOP) == 1);
++    CHECK(reg_value(R_US_SCALE) == 409600u && reg_value(0x2c) == 81920u);
++    CHECK(reg_value(0xc) == 82u && reg_value(0x44) == 204800u);
++    CHECK(reg_value(R_MI) == (30u | (10u << 5)));
++    CHECK(!img_opt_is_enabled() && img_opt_frame_count() == 0);
++    img_opt_enable(); add_frame(0, 1); clear_observation(); ready_pl();
++    submit_expect(OPT_OK, 1);
++    for (size_t i = 0; i < write_count; i++) {
++        CHECK(writes[i].address != IMG_OPT_BASE + R_STOP);
++        CHECK(writes[i].address != IMG_OPT_BASE + R_US_SCALE);
++    }
++    CHECK(reg_value(R_STOP) == 1 && reg_value(R_US_SCALE) == 409600u);
++}
++
++/* 31st frame 真正覆盖旧环槽，避免“追加未覆盖”掩盖直接读 live window 的错误。 */
++static void inject_new_frame(void)
++{
++    CHECK(!(irq_state & XIL_EXCEPTION_IRQ));
++    CHECK(write_count == 1 && writes[0].address == IMG_OPT_BASE + R_VEL);
++    add_frame(30, 1);
++}
++static void check_refs_for_window(unsigned first, unsigned count)
++{
++    CHECK(ref_count == count);
++    for (unsigned n = 0; n < count; n++) {
++        unsigned frame = first + n, anchor = frame % 4;
++        const exp_used_ref_t *r = &refs[n];
++        CHECK(r->frame_idx == frame && r->window_idx == n && r->bs_idx == anchor);
++        CHECK(r->meas_id == 100 + frame && r->ref_index == n && r->ref_count == count);
++        CHECK(r->meas_boot_id == g_boot_id + frame);
++        CHECK(r->imu_ts_us == 1000000u + frame * 20000u);
++        CHECK(r->us_ts_us == r->imu_ts_us - 10000 && r->isr_ts_us == r->imu_ts_us - 12000);
++        NEAR(r->imu_source_ts_s, 0.5f + (float)frame);
++        CHECK(r->dxy_q12 == (int32_t)((frame + 2) * 4096));
++        CHECK(r->rel_q12 == (n == 0 ? 82 : 41));
++        CHECK(reg_value(R_VEL + n*8) == (frame + 1) * 4096);
++        CHECK(reg_value(R_VEL + n*8+4) == (u32)(-(int32_t)((frame + 1) * 4096)));
++        CHECK(reg_value(R_VVALID + n*8) == 1 && reg_value(R_VVALID + n*8+4) == 1);
++        for (unsigned a = 0; a < 4; a++) {
++            CHECK(reg_value(R_UVALID + (n*4+a)*4) == (a == anchor));
++            CHECK(reg_value(R_US + (n*4+a)*4) == (a == anchor ? (frame+2)*4096 : 0));
++            CHECK(reg_value(R_UTIME + (n*4+a)*4) == (a == anchor ? (n ? 41u : 82u) : 0));
++        }
++    }
++    CHECK(reg_value(R_MI) == (count | (10u << 5)));
++}
++static void test_snapshot_race(void)
++{
++    setup(); img_opt_enable();
++    for (unsigned n = 0; n < 30; n++) add_frame(n, 1);
++    clear_observation(); first_write_hook = inject_new_frame;
++    submit_expect(OPT_OK, 30);
++    CHECK(first_write_hook == NULL && img_opt_frame_count() == 31);
++    CHECK(solve_logs[0].win_rev == 60 && solve_logs[0].win_imu_count == 30);
++    check_refs_for_window(0, 30);
++    clear_observation(); ready_pl(); submit_expect(OPT_OK, 30);
++    CHECK(solve_logs[0].win_rev == 62);
++    check_refs_for_window(1, 30); /* s_last_rev 必须只消费之前 snapshot 的 rev */
++    clear_observation(); submit_expect(OPT_FAIL_NO_NEW_REV, 0); CHECK(write_count == 0);
++}
++
++static void test_done_and_irq(void)
++{
++    setup(); img_opt_enable(); add_frame(0, 1);
++    const u32 old_then_new[] = {2, 2, 2, 0, 0, 2};
++    done_script(old_then_new, ARRAY_LEN(old_then_new));
++    submit_expect(OPT_OK, 1);
++    CHECK(ctrl_reads == ARRAY_LEN(old_then_new) && ctrl_pos == ARRAY_LEN(old_then_new));
++    CHECK(status_reads == 1 && estimate_reads == 2);
++    /* 包含其他 CPSR 标志，防止只保留 IRQ bit 的 mock 意外放过错误实现。 */
++    for (unsigned masked = 0; masked < 2; masked++) {
++        irq_state = 0x60000013u | (masked ? XIL_EXCEPTION_IRQ : 0);
++        u32 before = irq_state;
++        unsigned enables = irq_enable_count;
++        u32 outer = exp_irq_save(), inner = exp_irq_save();
++        exp_irq_restore(inner); CHECK(irq_state & XIL_EXCEPTION_IRQ);
++        exp_irq_restore(outer); CHECK(irq_state == before);
++        img_opt_reset_window(); CHECK(irq_state == before);
++        img_opt_enable(); CHECK(irq_state == before);
++        add_frame(0, 1); CHECK(irq_state == before);
++        clear_observation(); ready_pl(); submit_expect(OPT_OK, 1);
++        CHECK(irq_state == before);
++        if (masked) CHECK(irq_enable_count == enables);
++    }
++    CHECK(irq_disable_count > 0);
++}
++
++/* 覆盖未满/恰好满/一次和多次回卷；每个 MMIO 的输入顺序必须是逻辑时间顺序。 */
++static void test_ring_boundaries(void)
++{
++    setup();
++    const unsigned lengths[] = {1, 29, 30, 31, 59, 60, 61};
++    for (size_t j = 0; j < ARRAY_LEN(lengths); j++) {
++        unsigned length = lengths[j], count = length < 30 ? length : 30;
++        img_opt_enable();
++        for (unsigned n = 0; n < length; n++) add_frame(n, 1);
++        clear_observation(); ready_pl(); submit_expect(OPT_OK, count);
++        CHECK(img_opt_frame_count() == length && solve_logs[0].win_imu_count == count);
++        CHECK(solve_logs[0].win_rev == length * 2 && solve_logs[0].win_us_valid_cnt == count);
++        CHECK(write_count == count * 24 + 2);
++        check_refs_for_window(length - count, count);
++    }
++    img_opt_enable();
++    for (unsigned n = 0; n < 30; n++) add_frame(n, 1);
++    add_frame(30, 0); /* 复用环槽时必须清 US valid 和 ID，而非保留旧测量 */
++    clear_observation(); ready_pl(); submit_expect(OPT_OK, 29);
++    for (size_t i = 0; i < ref_count; i++) CHECK(refs[i].meas_id != 100);
++    for (unsigned a = 0; a < 4; a++) CHECK(reg_value(R_UVALID + (29*4+a)*4) == 0);
++    img_opt_reset_window(); CHECK(img_opt_frame_count() == 0);
++    clear_observation(); submit_expect(OPT_FAIL_EMPTY_WIN, 0); CHECK(write_count == 0);
++}
++
++/* 日志开关只影响接受记录，完整 AXI 写入（包括 init 和 start）必须逐字相同。 */
++static void test_log_toggle(void)
++{
++    static MmioWrite enabled_writes[WRITE_CAP];
++    size_t enabled_count = 0, enabled_calls = 0;
++    img_opt_result_t results[2];
++    for (unsigned enabled = 0; enabled < 2; enabled++) {
++        setup(); clear_observation(); g_exp_log_enable = (uint8_t)enabled;
++        img_opt_init(); img_opt_enable();
++        for (unsigned n = 0; n < 31; n++) add_frame(n, 1);
++        WaveMeasurementIdentity id = { .boot_id=g_boot_id, .measurement_id=999,
++            .device_tick_us=777000, .bs_addr=stations[0].addr, .acoustic_slot=0 };
++        exp_meas_record_t r;
++        us_locator_on_tof(&id, 10.0f, 888000, &r);
++        ready_pl(); results[enabled] = img_opt_submit_ex();
++        CHECK(results[enabled].reason == OPT_OK);
++        if (!enabled) {
++            enabled_count = write_count; enabled_calls = log_calls;
++            memcpy(enabled_writes, writes, write_count * sizeof(*writes));
++            CHECK(meas_count == 0 && solve_count == 0 && ref_count == 0);
++            CHECK(log_suppressed == log_calls && log_calls > 0);
++        } else {
++            CHECK(meas_count == 1 && solve_count == 1 && ref_count == 31);
++            CHECK(log_suppressed == 0 && log_calls == enabled_calls);
++            CHECK(write_count == enabled_count);
++            for (size_t i = 0; i < write_count; i++) {
++                CHECK(writes[i].address == enabled_writes[i].address);
++                CHECK(writes[i].value == enabled_writes[i].value);
++            }
++        }
++    }
++    CHECK(results[0].reason == results[1].reason && results[0].output_valid == results[1].output_valid);
++    CHECK(results[0].pl_status_raw == results[1].pl_status_raw);
++    NEAR(results[0].x, results[1].x); NEAR(results[0].y, results[1].y);
++}
++
++/* 解码真实 wave_stream 输出的少数字段，独立检查身份字节序。 */
++static uint32_t le32(const uint8_t *p)
++{ return (u32)p[0] | (u32)p[1]<<8 | (u32)p[2]<<16 | (u32)p[3]<<24; }
++static uint64_t le64(const uint8_t *p)
++{ return le32(p) | (uint64_t)le32(p+4)<<32; }
++static void test_bram_identity(void)
++{
++    setup(); wave_stream_init(lora_config.address, 1000);
++    img_opt_enable(); add_frame(0, 0);
++    current_slot = 2; peak_tof = 10.0f; now_us = 1234567890123ull;
++    IntrHandler(); /* 真实 ISR 分配 ID、绑定时隙、保存 timestamp */
++    now_us += 500;
++    ConfigParams params = {0};
++    CHECK(bram_read_process(&params) == 10.0 && pcm_read_count == DATA_NUM);
++    CHECK(meas_count == 1 && meas_logs[0].status_code == EXP_MEAS_OK);
++    CHECK(meas_logs[0].boot_id == g_boot_id && meas_logs[0].meas_id == 1);
++    CHECK(meas_logs[0].isr_ts_us == now_us-500 && meas_logs[0].proc_ts_us == now_us);
++    CHECK(meas_logs[0].slot_id == 2 && meas_logs[0].bs_addr == stations[2].addr);
++    CHECK(pri_count == 1 && pri_len == 68 && pri_packet[3] == 1);
++    CHECK(le32(pri_packet+12) == g_boot_id && le32(pri_packet+16) == 1);
++    CHECK(le64(pri_packet+20) == now_us-500 && pri_packet[32] == 2);
++    CHECK(g_us_latest[2].meas_id == 1 && g_us_latest[2].rx_ts_us == now_us-500);
++    ready_pl(); submit_expect(OPT_OK, 1);
++    CHECK(refs[0].meas_id == 1 && refs[0].isr_ts_us == now_us-500);
++    CHECK(refs[0].meas_boot_id == g_boot_id);
++    CHECK(refs[0].us_ts_us == now_us && refs[0].bs_idx == 2);
++    CHECK(bram_read_process(&params) == 0 && meas_count == 1);
++    /* 禁止使用“最新地址”替换 ISR 时已经确定的地址和身份。 */
++    now_us += 100; IntrHandler(); stations[2].addr = 0x999;
++    now_us += 100; bram_read_process(&params);
++    CHECK(meas_logs[1].meas_id == 2 && meas_logs[1].bs_addr == 0x22);
++    CHECK(meas_logs[1].status_code == EXP_MEAS_UNKNOWN_BS);
++}
++static void test_bram_overrun(void)
++{
++    setup(); wave_stream_init(lora_config.address, 1000); current_slot = 0;
++    ConfigParams params = {0};
++    now_us = 1000000; IntrHandler(); now_us = 1000100; IntrHandler();
++    now_us = 1000200; bram_read_process(&params);
++    CHECK(meas_count == 1 && meas_logs[0].status_code == EXP_MEAS_BRAM_OVERRUN);
++    CHECK(meas_logs[0].meas_id == 1 && meas_logs[0].isr_ts_us == 1000000);
++    CHECK(!meas_logs[0].tof_valid && !meas_logs[0].hdist_valid && pcm_read_count == 0);
++    current_slot = 255; now_us += 100; IntrHandler(); bram_read_process(&params);
++    CHECK(meas_count == 2 && meas_logs[1].meas_id == 3);
++    CHECK(meas_logs[1].status_code == EXP_MEAS_INVALID_SLOT_MAP && slot_counts[0] == 1);
++}
++
++/* 真实 wave_stream ID 生成器在优化开关/窗口复位/重同步过程中不可回零。
++ * boot-only 初始化调用点由 runner 另做 main.c 源码断言。 */
++static void test_wave_lifetime(void)
++{
++    setup(); wave_stream_init(lora_config.address, 1234);
++    WaveMeasurementIdentity a = wave_stream_begin_measurement(0, 2000);
++    img_opt_enable(); img_opt_reset_window(); us_locator_sync_anchors();
++    WaveMeasurementIdentity b = wave_stream_begin_measurement(1, 3000);
++    g_exp_log_enable = 0; img_opt_init(); img_opt_enable();
++    WaveMeasurementIdentity c = wave_stream_begin_measurement(2, 4000);
++    CHECK(a.measurement_id == 1 && b.measurement_id == 2 && c.measurement_id == 3);
++    CHECK(a.boot_id == g_boot_id && b.boot_id == a.boot_id && c.boot_id == a.boot_id);
++    CHECK(c.node_addr == lora_config.address && c.device_tick_us == 4000 && c.acoustic_slot == 2);
++    CHECK(g_boot_id == 0x31415926u);
++    wave_stream_send_range(&c, 1.0f, 2, 4);
++    CHECK(pri_count == 1 && le32(pri_packet+16) == 3 && le64(pri_packet+20) == 4000);
++}
++
++/* 每个用例用独立进程启动，避免依赖测试间私有静态计数器的复位方式。 */
++int main(int argc, char **argv)
++{
++    const struct { const char *name; void (*run)(void); } tests[] = {
++        {"strictslot", test_strictslot}, {"meas_paths", test_meas_paths},
++        {"submit_paths", test_submit_paths}, {"init_constants", test_init_constants},
++        {"snapshot_race", test_snapshot_race}, {"done_and_irq", test_done_and_irq},
++        {"ring_boundaries", test_ring_boundaries}, {"log_toggle", test_log_toggle},
++        {"bram_identity", test_bram_identity}, {"bram_overrun", test_bram_overrun},
++        {"wave_lifetime", test_wave_lifetime},
++    };
++    if (argc != 2) { fprintf(stderr, "usage: %s CASE|--list\n", argv[0]); return 2; }
++    for (size_t i = 0; i < ARRAY_LEN(tests); i++) {
++        if (!strcmp(argv[1], "--list")) puts(tests[i].name);
++        else if (!strcmp(argv[1], tests[i].name)) {
++            tests[i].run(); printf("PASS %s\n", tests[i].name); return 0;
++        }
++    }
++    return !strcmp(argv[1], "--list") ? 0 : 2;
++}
+--- /dev/null
++++ b/tests/test_exp_slot_config.py
+@@ -0,0 +1,68 @@
++import pathlib
++import subprocess
++import tempfile
++import unittest
++
++ROOT = pathlib.Path(__file__).resolve().parents[1]
++HARNESS = r'''
++#include "bs_group.h"
++#include <assert.h>
++#include <stdarg.h>
++static unsigned warnings;
++void xil_printf(const char *fmt, ...) {
++    if (strstr(fmt, "duplicate_slot=")) warnings++;
++}
++static void apply(const uint8_t slots[4]) {
++    uint8_t payload[BS_GROUP_PAYLOAD_LEN] = {0};
++    payload[0] = 4;
++    for (unsigned i = 0; i < 4; i++) {
++        payload[1 + i * BS_ENTRY_SIZE] = i + 1;
++        payload[1 + i * BS_ENTRY_SIZE + 14] = slots[i];
++    }
++    bs_group_parse(payload, sizeof(payload));
++    assert(bs_group_has_pending());
++    bs_group_apply();
++    assert(!bs_group_has_pending());
++}
++int main(void) {
++    const uint8_t valid[4] = {0,1,2,3};
++    const uint8_t double_duplicate[4] = {0,0,1,1};
++    const uint8_t triple_duplicate[4] = {2,2,2,3};
++    const uint8_t illegal_duplicate[4] = {255,255,0,1};
++    bs_group_init();
++    apply(valid);
++    assert(bs_group_duplicate_config_count() == 0);
++    apply(double_duplicate);
++    assert(bs_group_duplicate_config_count() == 2 && warnings == 2);
++    bs_group_apply();
++    assert(bs_group_duplicate_config_count() == 2 && warnings == 2);
++    apply(triple_duplicate);
++    assert(bs_group_duplicate_config_count() == 3 && warnings == 3);
++    apply(illegal_duplicate);
++    assert(bs_group_duplicate_config_count() == 4 && warnings == 4);
++    apply(valid);
++    assert(bs_group_duplicate_config_count() == 4 && warnings == 4);
++    return 0;
++}
++'''
++
++
++class SlotConfigTests(unittest.TestCase):
++    def test_production_configuration_counts_without_measurements(self):
++        with tempfile.TemporaryDirectory() as directory:
++            source = pathlib.Path(directory) / "config_test.c"
++            binary = pathlib.Path(directory) / "config_test"
++            source.write_text(HARNESS)
++            subprocess.run([
++                "gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
++                "-fsanitize=undefined", "-fno-sanitize-recover=all",
++                "-I", str(ROOT / "tests/ps_stubs"),
++                "-I", str(ROOT / "vitis/Node/inc"),
++                str(source), str(ROOT / "vitis/Node/src/bs_group.c"),
++                "-o", str(binary),
++            ], check=True, capture_output=True, text=True)
++            subprocess.run([str(binary)], check=True, capture_output=True, text=True)
++
++
++if __name__ == "__main__":
++    unittest.main()

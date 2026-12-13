@@ -1,0 +1,24 @@
+{
+  "evidence_class": "SOFTWARE_SIM_PASS",
+  "hardware_test": "NOT_RUN",
+  "cycle_tracker": "SOFTWARE_SIM_PASS cycle_tracker",
+  "wave_stream": "SOFTWARE_SIM_PASS wave_stream_usw3_boot_reconnect",
+  "node_changed_sources_host_syntax": "PASS_WITH_EXISTING_BSP_WARNINGS",
+  "qt_app_build": "PASS",
+  "qt_runtime_modes": {
+    "complete": "PASS",
+    "incomplete": "PASS",
+    "replay": "PASS",
+    "e2": "PASS",
+    "e2-exit": "PASS",
+    "wave": "PASS"
+  },
+  "e2_check": [
+    "PASS: 20 E2 events, 581 measurement rows",
+    "SYNCHRONY LIMIT: shared host callback clock, not device sample time"
+  ],
+  "schema_check": "PASS",
+  "synthetic_usw3_tof_rows": 3,
+  "synthetic_cycle_status_rows": 1,
+  "note": "SYNTHETIC outputs are not experimental results or HARDWARE_PASS."
+}

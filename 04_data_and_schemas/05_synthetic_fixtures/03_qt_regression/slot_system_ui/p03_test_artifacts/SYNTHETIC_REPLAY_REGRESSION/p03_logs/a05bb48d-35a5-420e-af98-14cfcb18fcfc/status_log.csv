@@ -1,0 +1,6 @@
+"session_id","run_id","timestamp_monotonic_ns","timestamp_wall_iso8601","data_source","node_addr","anchor_physical_id","value","detail"
+"a05bb48d-35a5-420e-af98-14cfcb18fcfc","9074eb08-e6bf-4de2-a4d7-f97c17842096","1630914638892343","2026-10-21T09:27:27.879Z","gateway_log","","","","[连接] 正在连接 127.0.0.1:33277 ..."
+"a05bb48d-35a5-420e-af98-14cfcb18fcfc","9074eb08-e6bf-4de2-a4d7-f97c17842096","1630914638953076","2026-10-21T09:27:27.879Z","gateway_log","","","","[连接] 成功 127.0.0.1:33277"
+"a05bb48d-35a5-420e-af98-14cfcb18fcfc","9074eb08-e6bf-4de2-a4d7-f97c17842096","1630914638970506","2026-10-21T09:27:27.880Z","gateway_log","","","","[原始测距] 节点 0x0102  BS 0x0002  tof=8.055 ms  idx=1  mask=0x0d"
+"a05bb48d-35a5-420e-af98-14cfcb18fcfc","9074eb08-e6bf-4de2-a4d7-f97c17842096","1630914639052258","2026-10-21T09:27:27.880Z","gateway_log","","","","[坐标] 节点 0x0102  (1.25, -2.50, 0.75)"
+"a05bb48d-35a5-420e-af98-14cfcb18fcfc","9074eb08-e6bf-4de2-a4d7-f97c17842096","1630914639055987","2026-10-21T09:27:27.880Z","gateway_log","","","","[原始测距] 节点 0x0102  BS 0x0004  tof=12.500 ms  idx=未知  mask=0x05"

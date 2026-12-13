@@ -1,0 +1,18 @@
+{
+  "site_id": "SITE_B_ASSIGN_BEFORE_COLLECTION",
+  "firmware_version": "UNBURNED_DEVELOPMENT_COPY",
+  "firmware_sha256": "CALCULATE_FROM_ACTUALLY_BURNED_ELF",
+  "anchor_mapping": [
+    {"group_idx": 0, "bs_addr": "0x0001", "physical_id": "BS1", "acoustic_slot": 0},
+    {"group_idx": 1, "bs_addr": "0x0002", "physical_id": "BS2", "acoustic_slot": 1},
+    {"group_idx": 2, "bs_addr": "0x0003", "physical_id": "BS3", "acoustic_slot": 2},
+    {"group_idx": 3, "bs_addr": "0x0004", "physical_id": "BS4", "acoustic_slot": 3}
+  ],
+  "anchor_coordinates_m": "MEASURE_AT_SITE_B",
+  "anchor_acoustic_center_height_m": "MEASURE_AT_SITE_B",
+  "node_measurement_height_m": "MEASURE_AT_SITE_B",
+  "sound_speed_m_s": "RECORD_ACTUAL_CONFIG_AND_METHOD",
+  "tof_delay_compensation": "RECORD_ACTUAL_CONFIG; DO_NOT_FIT_TO_POSITION_ERROR",
+  "measurement_period_s": 0.8,
+  "operator_event_uncertainty_s": "PREREGISTER_FROM_OPERATOR_PROCEDURE"
+}

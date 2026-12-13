@@ -1,0 +1,9 @@
+check,value,status
+archive_member_count,167,PASS
+archive_crc,NONE,PASS
+segmented_tof_source_columns_identical,True,PASS
+segmented_position_source_columns_identical,True,PASS
+tof_exact_duplicate_extra_rows,35,WARN
+position_exact_duplicate_extra_rows,99,WARN
+ranging_csv_semantics,sound_speed_m_s_not_range_m,WARN
+health_executable_implementation,not_found_in_archive_or_workspace,BLOCKED

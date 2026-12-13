@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "python3",
+    "-B",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider",
+    "test_organize_workspace.py"
+  ],
+  "cwd": "03_algo_python/00_tools",
+  "name": "organizer_pytest_26",
+  "passed": true,
+  "returncode": 0,
+  "stderr": "",
+  "stdout": "..........................                                               [100%]\n26 passed in 0.03s\n"
+}

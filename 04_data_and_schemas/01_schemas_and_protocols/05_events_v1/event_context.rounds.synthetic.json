@@ -1,0 +1,26 @@
+[
+  {
+    "session_id": "synthetic_events_types",
+    "round_id": "R1",
+    "timestamp_origin_pc_us": 1700000000000000,
+    "timestamp_origin_us": 0,
+    "boot_id": 1,
+    "anchor_addresses": {"BS1": "0x02", "BS2": "0x03", "BS3": "0x04", "BS4": "0x05"},
+    "alignment_source": "SYNTHETIC_EXACT_TIMEBASE_NOT_HARDWARE_CALIBRATION",
+    "alignment_uncert_ms": 0,
+    "round_start_ts_pc_us": 1700000000000000,
+    "round_end_ts_pc_us": 1700000010000000
+  },
+  {
+    "session_id": "synthetic_events_types",
+    "round_id": "R2",
+    "timestamp_origin_pc_us": 1700000000000000,
+    "timestamp_origin_us": 0,
+    "boot_id": 1,
+    "anchor_addresses": {"BS1": "0x02", "BS2": "0x03", "BS3": "0x04", "BS4": "0x05"},
+    "alignment_source": "SYNTHETIC_EXACT_TIMEBASE_NOT_HARDWARE_CALIBRATION",
+    "alignment_uncert_ms": 0,
+    "round_start_ts_pc_us": 1700000010000000,
+    "round_end_ts_pc_us": 1700000020000000
+  }
+]

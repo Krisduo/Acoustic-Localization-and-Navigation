@@ -1,0 +1,4 @@
+"session_id","run_id","timestamp_monotonic_ns","timestamp_wall_iso8601","data_source","node_addr","anchor_physical_id","value","detail"
+"eb4ec711-a5c6-4f83-b70e-3eff583f6967","657f435b-873e-44f3-9ec4-03b287a15cff","1116752939474170","2026-10-15T10:38:06.180Z","sound_speed","258","1","340.25","gateway_report"
+"eb4ec711-a5c6-4f83-b70e-3eff583f6967","657f435b-873e-44f3-9ec4-03b287a15cff","1116752939474170","2026-10-15T10:38:06.180Z","sound_speed","258","2","341.5","gateway_report"
+"eb4ec711-a5c6-4f83-b70e-3eff583f6967","657f435b-873e-44f3-9ec4-03b287a15cff","1116752939478430","2026-10-15T10:38:06.180Z","gateway_log","","","","SYNTHETIC, quoted ""status"""

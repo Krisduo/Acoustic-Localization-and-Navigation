@@ -1,0 +1,6 @@
+timestamp,tof_ms,same_anchor_gap_s,reported_valid_mask,phase
+2026-09-04 14:49:25.780,15.959,19.518,0x0f,intermittent_recovery
+2026-09-04 14:50:00.681,92.247,0.398,0x0f,bs1_dropout_gap2
+2026-09-04 14:51:07.076,15.946,66.395,0x0f,intermittent_recovery
+2026-09-04 14:53:26.376,15.940,86.089,0x0f,bs1_prolonged_intermittent_dropout
+2026-09-04 14:56:02.265,15.940,155.889,0x0f,retest_clean

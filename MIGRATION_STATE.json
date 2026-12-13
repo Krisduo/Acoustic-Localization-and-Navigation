@@ -1,0 +1,166 @@
+{
+  "execution_plan_sha256": "65a24b4c24f9e5792d8d19fb4bf809ca693cb45cd9ff9dceb0deab0d17676ea6",
+  "hardware_acceptance": "NOT_RUN",
+  "initial_copy_verification": {
+    "adapted_files": [],
+    "mapping_entries_checked": 50224,
+    "missing": [],
+    "original_bytes_verified": 50224,
+    "regular_files": 43333,
+    "symlinks": 12
+  },
+  "mapping_verification": {
+    "adapted_files": [
+      {
+        "new_rel_path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/diagnose_failure.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/diagnose_failure.py",
+        "original_sha256": "3d363bd5f4835d98097f92524fb3fcdb440769ebe7de109211f70fd26b09dcac",
+        "sha256": "20ac6bf63651451ad51f260e5d99e7e2f72fda401c4775eed840028c58a63c72"
+      },
+      {
+        "new_rel_path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py",
+        "original_sha256": "49b41c13cece4b673cb3c3195a69f351bab358a972059ce3e4127873a04101f1",
+        "sha256": "5ffefceaa16d4f67742c8cac51db452dfa8734c5c07332cb4cd2cc6c975f92d2"
+      },
+      {
+        "new_rel_path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py",
+        "original_sha256": "1a99190559731ba76a6ed658a2363487f74dcb1a9a925acac716fdc7d14b6826",
+        "sha256": "a40caed2ae727e4d83eefb54330e30d10a4cd9e0b0a0b03660bb88f35da8f263"
+      },
+      {
+        "new_rel_path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py",
+        "original_sha256": "6b67abd4a81c85d887e05074ff0f993f6563477bb9cb3fe288e5275af0c5c515",
+        "sha256": "ef25aacad5636aebbe08beea67ada40021b0176c27a82687394dafd003112ff0"
+      },
+      {
+        "new_rel_path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_diagnose_failure.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_diagnose_failure.py",
+        "original_sha256": "05455836bf80509d157ca9ac2c475225d3510c88267cadb6e67b7f0099fa0f44",
+        "sha256": "1b009f11be84f68499d26525b9cebf51f4e5f1d3340ff95c298d7e0396a8ebe4"
+      },
+      {
+        "new_rel_path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py",
+        "original_sha256": "9cfbe5bb2b1aebbdb4e4fc62e31f63d0ee4fc77e3617d5aafe6b339958b5538e",
+        "sha256": "448b576755718955f5ecbe354d4a2bc588452a16ffcb35163f0f1aed220a92af"
+      },
+      {
+        "new_rel_path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_watchdog.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_watchdog.py",
+        "original_sha256": "a78949ed02d6d42bf6a9db2b2c188519f1cbf34e8504ea065a1d45d83780833a",
+        "sha256": "a2a4e436f06f803c3967ce758a8f527d940612a8a9950fd9d1445432417deaa8"
+      },
+      {
+        "new_rel_path": "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/generate_sha256.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/generate_sha256.py",
+        "original_sha256": "e220f2631c96aaa3a7f63c8258688865b08881887339b3552e76e4d00283d79e",
+        "sha256": "d8ff0a3406db7bb5a0ec30a05710b35b51e165ee22a140f8728f629fd118bf16"
+      },
+      {
+        "new_rel_path": "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py",
+        "original_copy_rel_path": "06_archive_and_patches/01_frozen_snapshots/04_pre_migration_python/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py",
+        "original_sha256": "a2e507df5d4eb25b1cb9375eeefc7bfab99581b949143eabf8c433fb846039ec",
+        "sha256": "1db215548b0e6459540d873359e41b1017bd5272d6b8b46c07f46b53abcd4855"
+      }
+    ],
+    "mapping_entries_checked": 50224,
+    "missing": [],
+    "original_bytes_verified": 50224,
+    "regular_files": 43333,
+    "symlinks": 12
+  },
+  "original_roots": {
+    "jrj": "/home/xyhi/jrj",
+    "stage_delivery": "/home/xyhi/Documents/Qoder/2026-12-04/2f5cc53c"
+  },
+  "phase1_audit": {
+    "changed": [],
+    "checked": 14,
+    "index_sha256": "f3665d0f80713e2aaff837b6d78d156ea2a71d7b2a6571ecde35d1cc50af5f45"
+  },
+  "source_after_copy": {
+    "changed": [],
+    "checked": 50224
+  },
+  "source_after_tests": {
+    "changed": [],
+    "checked": 50224
+  },
+  "source_before": {
+    "changed": [],
+    "checked": 50224
+  },
+  "sources_removed": false,
+  "status": "COMPLETE_COPY_PATH_ADAPTATION_SOFTWARE_TESTS_PASS_NOT_BOARD_ACCEPTANCE",
+  "target_unchanged_during_tests": true,
+  "tests": [
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "v1_hierarchical/tests"
+      ],
+      "cwd": "03_algo_python/04_gen4_v1_hierarchical_mst",
+      "name": "gen4_pytest_176",
+      "passed": true,
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "........................................................................ [ 40%]\n........................................................................ [ 81%]\n................................                                         [100%]\n176 passed in 19.76s\n"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "test_organize_workspace.py"
+      ],
+      "cwd": "03_algo_python/00_tools",
+      "name": "organizer_pytest_26",
+      "passed": true,
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "..........................                                               [100%]\n26 passed in 0.03s\n"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "v1_hierarchical.run_session",
+        "--help"
+      ],
+      "cwd": "03_algo_python/04_gen4_v1_hierarchical_mst",
+      "name": "run_session_help",
+      "passed": true,
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "usage: run_session.py [-h] --log_dir LOG_DIR [--events EVENTS] [--gt GT]\n                      [--output OUTPUT] [--config CONFIG]\n\nStage A 软件一命令回放；不代表板级验收\n\noptions:\n  -h, --help         show this help message and exit\n  --log_dir LOG_DIR  只读采集目录；优先重解码 raw.bin\n  --events EVENTS    评价专用独立事件 CSV，秒数相对 timestamp_origin_us\n  --gt GT            评价专用精确 attempt_id 对齐的 JSON 或 CSV\n  --output OUTPUT    新结果目录；默认新工作区 05_results_and_figures/02_gen4_mst_ablation_\n                     outputs/01_formal_results 下唯一 UTC 目录\n  --config CONFIG    只读配置路径\n"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "exp_capture.py",
+        "--help"
+      ],
+      "cwd": "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints",
+      "name": "exp1_decoder_help",
+      "passed": true,
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "usage: exp_capture.py [-h] (--port PORT | --decode DECODE) [--baud BAUD]\n                      [--counter COUNTER] --output OUTPUT [--log {0,1}]\n\nPS UART1 实验采集与 EXL1 离线解码\n\noptions:\n  -h, --help         show this help message and exit\n  --port PORT        UART1 debug 对应的 PC 串口设备\n  --decode DECODE    离线解码已有原始二进制文件\n  --baud BAUD        串口波特率，默认115200\n  --counter COUNTER  实时模式必需：持久递增计数文件\n  --output OUTPUT    必须不存在的新采集目录\n  --log {0,1}        可选：打开后发送 EXP_LOG 0/1\n"
+    }
+  ]
+}

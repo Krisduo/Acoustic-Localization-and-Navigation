@@ -1,0 +1,28 @@
+coordinate_frame: total_station_local
+unit: m
+tag_height_m: 0.0
+prism_to_tag_offset:
+  dx: 0.0
+  dy: 0.0
+  dz: 0.0
+anchors:
+  - id: 0
+    name: A0
+    x: 0.0
+    y: 0.0
+    z: 0.0
+  - id: 1
+    name: A1
+    x: 6.0
+    y: 0.0
+    z: 0.0
+  - id: 2
+    name: A2
+    x: 6.0
+    y: 4.0
+    z: 0.0
+  - id: 3
+    name: A3
+    x: 0.0
+    y: 4.0
+    z: 0.0

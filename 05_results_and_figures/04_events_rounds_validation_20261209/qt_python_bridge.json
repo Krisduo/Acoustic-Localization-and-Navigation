@@ -1,0 +1,112 @@
+{
+  "strict_native_tables": [
+    {
+      "path": "main/e2/p03_logs/97b659cd-6018-4895-b306-42a2bf7545ea/events.csv",
+      "count": 6,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "main/e2-exit/p03_logs/961e3606-5e9d-4f67-9629-d415c06925a3/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "main/standard/ui-all-types/p03_logs/7c647e75-4a49-405f-8f1e-2202476574cd/events.csv",
+      "count": 6,
+      "types": [
+        "COMM_DROP",
+        "NODE_REBOOT",
+        "OCCLUSION",
+        "POWER_OFF",
+        "STOP_TX"
+      ]
+    },
+    {
+      "path": "main/standard/ui-end-open/p03_logs/0eab0e33-bb59-4a0e-93d8-45d03c74a92a/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "main/standard/ui-exit-open/p03_logs/091277c5-0d63-4adc-95db-35589a90745c/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "main/standard/writer-guards/p03_logs/923d4dce-2194-4ff6-8b22-fad9fd728c53/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "main/standard/zero-uncertainty/p03_logs/b5367df9-2417-4f43-8443-b02e4754db3e/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "siteb/e2/p03_logs/de71f241-ddea-45ef-907b-9036a8365882/events.csv",
+      "count": 6,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "siteb/e2-exit/p03_logs/d45c77b6-6f33-41e1-b3a6-bd530060b4f7/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "siteb/standard/ui-all-types/p03_logs/84dbd0de-685d-4776-9472-4e368f4025d9/events.csv",
+      "count": 6,
+      "types": [
+        "COMM_DROP",
+        "NODE_REBOOT",
+        "OCCLUSION",
+        "POWER_OFF",
+        "STOP_TX"
+      ]
+    },
+    {
+      "path": "siteb/standard/ui-end-open/p03_logs/9a2587a4-9e2f-4d5f-8d0a-1218fb5c1d37/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "siteb/standard/ui-exit-open/p03_logs/2cba66b9-2d2c-49be-b756-4808a6bec669/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "siteb/standard/writer-guards/p03_logs/47dbec59-3148-4cb5-851a-8d6c1d5317c2/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    },
+    {
+      "path": "siteb/standard/zero-uncertainty/p03_logs/e07c0e32-4d5a-4bdc-a4ff-18f010f91b09/events.csv",
+      "count": 1,
+      "types": [
+        "OCCLUSION"
+      ]
+    }
+  ],
+  "evaluated_native_sessions": 6,
+  "evidence": "Qt button output to shared Python parser and evaluator; scheduling and alignment explicitly synthetic, no hardware claim"
+}

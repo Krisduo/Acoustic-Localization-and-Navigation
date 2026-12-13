@@ -1,0 +1,365 @@
+{
+  "baseline_entry_count": 50536,
+  "missing_entries": [],
+  "unchanged_entries": 50513,
+  "modified_files": [
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/E2Control.h",
+      "before": [
+        "file",
+        "92aa4095979e1272edb3041f2ecf94db53c57d76d1d5067817d590b4264e37b8",
+        436
+      ],
+      "after": [
+        "file",
+        "e13c5fbde697395b80322be7e4453b1f6ca0e51c6923407e82b04d1aac29d8ae",
+        436
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h",
+      "before": [
+        "file",
+        "f0c9f2656a3917303d28b41d2541829f643ea22f64d1e1ed99a5cdfd6916ec3f",
+        493
+      ],
+      "after": [
+        "file",
+        "a1d93cdb849889b36a0dd1d848af083b6346b3c947d45569d1e6d379eee1475d",
+        493
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/MainWindow.cpp",
+      "before": [
+        "file",
+        "b7f86a32f83cf363ea1b007b25d5f0bc2317a5158163c3bac6e51b196c3d4093",
+        493
+      ],
+      "after": [
+        "file",
+        "15640dbe332f91ad26cbea48cc73e00ba13903506cd9c2a72991d5e599ae390e",
+        493
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.cpp",
+      "before": [
+        "file",
+        "99a32a90ff3fd903faf283ceec88aa82585eee452b8cf60b49128f81e6634b99",
+        436
+      ],
+      "after": [
+        "file",
+        "30bb323fa426f533d3cf462a3ef2a21b62b13e748018dd369a3c56bda2276a98",
+        436
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.pro",
+      "before": [
+        "file",
+        "ab37adf6a2a3ab1ade1295237e9827b493609d8d6a11307e4731d69f6af555e4",
+        436
+      ],
+      "after": [
+        "file",
+        "f0de968f610213e7166974a2fb388178d15063da9b8897baf99aa0b8172664f3",
+        436
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/slot_system_ui.pro",
+      "before": [
+        "file",
+        "49a8219b4671f144ae5e3dce35f812390893fe565d4f8b132967400e2da831f9",
+        493
+      ],
+      "after": [
+        "file",
+        "1ec1286f257a4669ee4d7de1572dc59947e17197a4c25e2500f5c058c3a992a1",
+        493
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/E2Control.h",
+      "before": [
+        "file",
+        "92aa4095979e1272edb3041f2ecf94db53c57d76d1d5067817d590b4264e37b8",
+        436
+      ],
+      "after": [
+        "file",
+        "e13c5fbde697395b80322be7e4453b1f6ca0e51c6923407e82b04d1aac29d8ae",
+        436
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h",
+      "before": [
+        "file",
+        "e83d50ab3d7a78bf1e848e323700177783db701b50d464407cb5714f2801278e",
+        493
+      ],
+      "after": [
+        "file",
+        "331292b405f6285d3e0565eb0cb12bfb6ddbd8960af450d43e4c2680cb2b98a3",
+        493
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/MainWindow.cpp",
+      "before": [
+        "file",
+        "d07f69471190be08c56d102418e97a79a4768e20a5888e714970f2b1ea2b24b2",
+        493
+      ],
+      "after": [
+        "file",
+        "e9e61c40a7e2c9416d8e17a2d0d20febefa0a3def15d744e51fe3dcf433de273",
+        493
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.cpp",
+      "before": [
+        "file",
+        "dcf97d5c3377204bf88ec61085b3c9790d0a74241d2bd60d8919e0d6d42a083d",
+        436
+      ],
+      "after": [
+        "file",
+        "e04ee3bf7f2a063b0b8471b0b242e0af79e187407dc57d204df021f5497d88f0",
+        436
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.pro",
+      "before": [
+        "file",
+        "ab37adf6a2a3ab1ade1295237e9827b493609d8d6a11307e4731d69f6af555e4",
+        436
+      ],
+      "after": [
+        "file",
+        "f0de968f610213e7166974a2fb388178d15063da9b8897baf99aa0b8172664f3",
+        436
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/slot_system_ui.pro",
+      "before": [
+        "file",
+        "49a8219b4671f144ae5e3dce35f812390893fe565d4f8b132967400e2da831f9",
+        493
+      ],
+      "after": [
+        "file",
+        "1ec1286f257a4669ee4d7de1572dc59947e17197a4c25e2500f5c058c3a992a1",
+        493
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/README.md",
+      "before": [
+        "file",
+        "e94fa4f6a107338ecb5a38e10dd3196b268cede6733fa2f8fd7e7f02b9dd5dc4",
+        436
+      ],
+      "after": [
+        "file",
+        "7cdf1dc2aab5c3f2749bbe94f1806716b349c919c9d8546e7d284f3ac98b668f",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md",
+      "before": [
+        "file",
+        "58b13733063935bb9cb1b9b826773b60f94d76893ed908d19ab2ea1bc3fd9c91",
+        436
+      ],
+      "after": [
+        "file",
+        "3028ea4ee50b8266fe4ce6071fc6985ec6f032cd8961fdddfc862afd7e19fcdb",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/README.md",
+      "before": [
+        "file",
+        "b2fd8d5f8c5d995a26aadf5511307da306091f92b18c813384ff3e103ea3e47c",
+        436
+      ],
+      "after": [
+        "file",
+        "3fa59d0d43277505aaf775e98031fa1d7fd9fbce004f9fed234ca5f5eeb50c7a",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py",
+      "before": [
+        "file",
+        "3b5194841f27d6f6fe9f4c32fc97bf5b2d850b3b5e52eabccffb257a9026443b",
+        436
+      ],
+      "after": [
+        "file",
+        "27ea12aa545a7d3b443bcaf71f2dd5a368e08695ad496dceb51bbc9a7e9a2420",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py",
+      "before": [
+        "file",
+        "6510c6871be5219f22de518a6da8758e4a69469e02766f4bcb2e7b43cac35bcf",
+        436
+      ],
+      "after": [
+        "file",
+        "ead691ec298b3f43251954e95d1dbaa78122646a50c4839f3ce497479daab196",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py",
+      "before": [
+        "file",
+        "ee5775ecfface159839f9b26999759a20c4495c0a3b40bf7fab761b57be06311",
+        436
+      ],
+      "after": [
+        "file",
+        "2cc0a1059ee139328cb0829084f8f177f651cce26f834eef1b8ca432339fe046",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py",
+      "before": [
+        "file",
+        "f458144dbc00f07fcd3427c25cbff012abf3aa36a3f0aaec13a397083bac56f3",
+        436
+      ],
+      "after": [
+        "file",
+        "9b8abe52e0a953b76b4956d8165495aebb0124993f92952b18796b40ee71ceb3",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py",
+      "before": [
+        "file",
+        "1b70eb4ced07f14f21852b35350c13d2d323f7b52f95db47bf86776ab11535dd",
+        436
+      ],
+      "after": [
+        "file",
+        "eae972688cb0b0db549d67c4ab094f131028be393b017c146b0560b9537aff94",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py",
+      "before": [
+        "file",
+        "98b66f3aab784b786213a966b28b6d6170533f9b5ab59acea6892fdae1d597e1",
+        436
+      ],
+      "after": [
+        "file",
+        "4312ce0a2f90d530791bfec7a042414ee8328035a02b8478d9dfbd2d4a7dd753",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/watchdog_delivery_report.md",
+      "before": [
+        "file",
+        "17888140752826af9a32551f82d160ec7b417adeb3f56a56a27b3a56070e5367",
+        436
+      ],
+      "after": [
+        "file",
+        "2d68b699226b3e1c2448702e40f09cc6d175c14f30a1b676f217e7ee9c35d5e4",
+        436
+      ]
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/README.md",
+      "before": [
+        "file",
+        "a62bc7035ad4dd9a1f39aef6e5d39d5c54e28897f91f20790f8fc97b5f4ca622",
+        436
+      ],
+      "after": [
+        "file",
+        "b1fa74811bd05fe775c9042be3c01fbcfc5c689e5f366633229191e0684a016b",
+        436
+      ]
+    }
+  ],
+  "additions": [
+    {
+      "path": "02_upper_host_pc/StandardEventLog.h",
+      "identity": [
+        "file",
+        "a283d4fc602561ce4463e90a63c3fafbfe7081b8bd22084bbc1e7445d6a0bd05",
+        436
+      ]
+    },
+    {
+      "path": "02_upper_host_pc/StandardEventsRuntimeTests.h",
+      "identity": [
+        "file",
+        "ff9f5b0ad723ee3c5bf7f76aab7898ad74cc460353628bc3332e3f488b75a3eb",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_compatibility.py",
+      "identity": [
+        "file",
+        "39991cb572c4232a0974f56bc211b169fc17191224eeb7dd956a12e668e27d65",
+        436
+      ]
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_sensitivity.py",
+      "identity": [
+        "file",
+        "9f0ffcea23d139fafa8db5ef3c3c1f54e6909b4d4d4c735c5a6067bca5a78398",
+        436
+      ]
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events_config.template.json",
+      "identity": [
+        "file",
+        "e485085c5f568f6b2309f28e35b5baa5b6e0996651b07cdbe269003e27e9b597",
+        436
+      ]
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.types.synthetic.csv",
+      "identity": [
+        "file",
+        "a5c308473d9ef3ba3cb929860e2e428541baa61d68b334b1c5f5a67daf70b4d4",
+        436
+      ]
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/event_context.rounds.synthetic.json",
+      "identity": [
+        "file",
+        "b29af2fa8433f44775eaaf40762ae76ea15296af4c1f254f1b86ed3756597015",
+        436
+      ]
+    }
+  ],
+  "protected_policy": "All existing entries outside the explicit active source/test/doc whitelist are byte/mode/link identical, including firmware, archives, historical data/results and both prior validation bundles."
+}

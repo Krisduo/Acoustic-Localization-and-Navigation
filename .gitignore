@@ -1,0 +1,115 @@
+# 确认后才写入根 .gitignore
+/.agents/
+/.aws/
+/.codex/
+# Python 与工具缓存
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.playwright-browsers/
+*.py[cod]
+# Vivado 生成目录，保留 rtl/imports/*.srcs 真实源码
+*.runs/
+*.cache/
+*.sim/
+*.ip_user_files/
+*.hw/
+*.gen/
+.Xil/
+# 构建目录，不能使用全局 build*/ 误伤 build_configs
+build/
+Debug/
+Release/
+CMakeFiles/
+CMakeCache.txt
+/02_upper_host_pc/**/build*/
+/04_data_and_schemas/05_synthetic_fixtures/03_qt_regression/**/build*/
+# 构建与运行产物
+*.jou
+*.log
+*.str
+*.o
+*.d
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.exe
+*.dcp
+*.rpx
+*.crf
+*.bit
+*.elf
+*.xsa
+*.pdi
+*.wdb
+*.vcd
+*.bin
+*.pcm
+*.wav
+*.BIN
+*.PCM
+*.WAV
+# 原始会话与固件内采集副本
+/04_data_and_schemas/03_raw_sessions_*/
+/04_data_and_schemas/04_raw_sessions_*/
+/01_lower_firmware_ps_pl/04_wave_capture_reference/data/
+# 结果树只开放轻量摘要与说明；必须重新开放父目录
+/05_results_and_figures/**
+!/05_results_and_figures/**/
+!/05_results_and_figures/**/README.md
+!/05_results_and_figures/**/validation_summary.json
+!/05_results_and_figures/**/metrics.csv
+# 历史环境、重复审计镜像与压缩包由哈希索引和冷备份维护
+/06_archive_and_patches/05_environments_and_caches/
+/06_archive_and_patches/08_migration_verification/01_phase1_audit/
+/06_archive_and_patches/**/*.zip
+/06_archive_and_patches/**/*.7z
+/06_archive_and_patches/**/*.rar
+/06_archive_and_patches/**/*.tar
+/06_archive_and_patches/**/*.gz
+
+# 实测 >2 MB 非源码产物：精确排除；Git ignore 不支持大小阈值
+/01_lower_firmware_ps_pl/01_active_mobile_positioning/vitis/platform/export/platform/hw/sdt/ps7_init.html
+/01_lower_firmware_ps_pl/01_active_mobile_positioning/vitis/platform/hw/sdt/ps7_init.html
+/01_lower_firmware_ps_pl/03_fixed_positioning_reference/vitis/platform/export/platform/hw/sdt/ps7_init.html
+/01_lower_firmware_ps_pl/03_fixed_positioning_reference/vitis/platform/hw/sdt/ps7_init.html
+/01_lower_firmware_ps_pl/04_wave_capture_reference/vitis/platform/export/platform/hw/sdt/ps7_init.html
+/01_lower_firmware_ps_pl/04_wave_capture_reference/vitis/platform/hw/sdt/ps7_init.html
+/06_archive_and_patches/00_audit_evidence/migration_plan.json
+/06_archive_and_patches/01_frozen_snapshots/01_gen2_v02/快照/v0_1/D_逐帧消融结果.csv
+/06_archive_and_patches/01_frozen_snapshots/01_gen2_v02/快照/v0_2/E_六方法逐帧结果.csv
+/06_archive_and_patches/01_frozen_snapshots/01_gen2_v02/快照/v0_2/M5_逐站诊断.csv
+/06_archive_and_patches/01_frozen_snapshots/01_gen2_v02/结果快照/E_六方法逐帧结果.csv
+/06_archive_and_patches/01_frozen_snapshots/01_gen2_v02/结果快照/M5_逐站诊断.csv
+
+# 排除大型根迁移清单；保留轻量 sidecar
+/WORKSPACE_HASH_MANIFEST.json
+
+# 规范镜像保留 system_copy；peer_copy 中这些大文档为逐字节重复件
+/04_data_and_schemas/01_schemas_and_protocols/02_historical_references/02_peer_copy/Documents/E99_Project_Reference_Information_Pending_Unverified_Sensor_UNKNOWN_DATE_Documents_presentation_028.pptx
+/04_data_and_schemas/01_schemas_and_protocols/02_historical_references/02_peer_copy/Documents/E99_Project_Reference_Information_Pending_Unverified_Sensor_UNKNOWN_DATE_Documents_document_027.pdf
+
+# Keep lightweight provenance records for post-migration events upgrades
+!/05_results_and_figures/03_events_interface_validation_20261209/integrity.json
+!/05_results_and_figures/03_events_interface_validation_20261209/artifact_sha256.json
+!/05_results_and_figures/03_events_interface_validation_20261209/events_interface.patch
+!/05_results_and_figures/03_events_interface_validation_20261209/gen4-final.junit.xml
+!/05_results_and_figures/03_events_interface_validation_20261209/organizer.junit.xml
+!/05_results_and_figures/04_events_rounds_validation_20261209/workspace_integrity.json
+!/05_results_and_figures/04_events_rounds_validation_20261209/allowed_deltas.json
+!/05_results_and_figures/04_events_rounds_validation_20261209/artifact_sha256.json
+!/05_results_and_figures/04_events_rounds_validation_20261209/events_rounds.patch
+!/05_results_and_figures/04_events_rounds_validation_20261209/gen4-final.junit.xml
+!/05_results_and_figures/04_events_rounds_validation_20261209/organizer.junit.xml
+!/05_results_and_figures/04_events_rounds_validation_20261209/qt_python_bridge.json
+!/05_results_and_figures/04_events_rounds_validation_20261209/checks.json
+
+# Local full-workspace verification snapshots; summary is tracked
+/git_baseline_existing.sha256.json.gz
+/git_baseline_existing.modes.json.gz

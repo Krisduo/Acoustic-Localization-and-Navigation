@@ -1,0 +1,21 @@
+version: RH0.1-CANDIDATE-2026-10-27
+status: DEVELOPMENT_NOT_FROZEN
+inherits: ../range_health_dev.yaml
+state_semantics:
+  formal_participating_state: NORMAL
+  suspect_participates: false
+  isolated_participates: false
+  recovery_participates: false
+  missing_resets_recovery: true
+  stale_resets_recovery: true
+trusted_output:
+  minimum_fresh_normal_anchors: 3
+  prediction_only_enabled: false
+bootstrap_reference:
+  output_is_formal_position: false
+  loo_threshold_quantile: 0.995
+  ambiguous_policy: NO_TRUSTED_SOLUTION
+  tie_breaker: UNIQUE_HIGHEST_PREUPDATE_R_INNOV
+evidence_limits:
+  site_a_is_blind_validation: false
+  loo_rule_frozen_for_site_b: false

@@ -1,0 +1,4 @@
+data_type,rows_143301,rows_144616,rows_150608,143301_exact_prefix_of_144616,144616_exact_prefix_of_150608
+tof,1600,3077,5191,True,True
+position,1598,3071,5155,True,True
+ranging,56,112,188,True,True

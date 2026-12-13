@@ -1,0 +1,152 @@
+{
+  "baseline_manifest_sha256": "c6818f28723d5dc7704e7049b984d795d912e8aa6785afd73bfff10b3b9d6559",
+  "baseline_entry_count": 50419,
+  "checked_organized_entries": 50419,
+  "modified_files": [
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h",
+      "baseline_sha256": "5ff1d061c11a8b6026dec9ea17a7e62075b91997b06cf9cc639fa3febf786509",
+      "current_sha256": "f0c9f2656a3917303d28b41d2541829f643ea22f64d1e1ed99a5cdfd6916ec3f"
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/check_e2_logs.py",
+      "baseline_sha256": "2031ab92ed1c51e731c7025b96e29d0fffa05c4471aa8a49c171e293b3ab4568",
+      "current_sha256": "7df3bfa4b6e524d60c2f1fa492c728b1ece7e4903bbad32c2801395cf4bed056"
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/test_p03_schema.py",
+      "baseline_sha256": "01cd7e92e00925b017956d34ca639dddd2046bd4c00b338ff4f08bee0b33ecad",
+      "current_sha256": "9ae34b3a7d956d17cad17070ecea23626a765db4102f19b093957bb1ad39654c"
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h",
+      "baseline_sha256": "d85397d2ef9d4f9aac13fdfcf0e4275aacc34ace8e989bfa6c9b15665f63c649",
+      "current_sha256": "e83d50ab3d7a78bf1e848e323700177783db701b50d464407cb5714f2801278e"
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/check_e2_logs.py",
+      "baseline_sha256": "13a5595231926dd7d3ecbdd6543a53a306a130643250906bfa2c87f13c534049",
+      "current_sha256": "a181e6078f0949fd7373d73f282e0c3b9ed52f3d71132e46244934ec9f3577ab"
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/test_p03_schema.py",
+      "baseline_sha256": "9ef4f6ad02958a1a73623f02f38c51f729bda08820cfa900b1f676240ff4324c",
+      "current_sha256": "6c358a81834b090ab4916650d042dd9b89b3aa588c61b282b08cb82390f0dc26"
+    },
+    {
+      "path": "02_upper_host_pc/README.md",
+      "baseline_sha256": "ef52f24c45d22dfa4125052e33008f76e19414f5bfbb155458f20223d6ac77e4",
+      "current_sha256": "e94fa4f6a107338ecb5a38e10dd3196b268cede6733fa2f8fd7e7f02b9dd5dc4"
+    },
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md",
+      "baseline_sha256": "4aa0a548ce1d208e41d4f213580c5b53a1bb46ef65b7c01031b439e02ac5ac0d",
+      "current_sha256": "58b13733063935bb9cb1b9b826773b60f94d76893ed908d19ab2ea1bc3fd9c91"
+    },
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/check_siteb_session.py",
+      "baseline_sha256": "e8c2598b1f9419566e3eaafc68ba3a9ed9009f30d94146c8575457bf67c81422",
+      "current_sha256": "5523ef2482f628885a75a16212da508f3ed451dd585f8fc57390001c5033dab5"
+    },
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py",
+      "baseline_sha256": "1db215548b0e6459540d873359e41b1017bd5272d6b8b46c07f46b53abcd4855",
+      "current_sha256": "cf75b7cd66ab3ab549545685e2a14d1bbe905e715c218b102fd42599b3b6b73e"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/README.md",
+      "baseline_sha256": "7f0dcbcc8f60d5384689b033f8a0eb7f5b486ff90cc417b9e653d2174b75505c",
+      "current_sha256": "b2fd8d5f8c5d995a26aadf5511307da306091f92b18c813384ff3e103ea3e47c"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py",
+      "baseline_sha256": "84a2d5497e05145dace3dcb25b847c3813319dcf0de9fc28ff395739135da331",
+      "current_sha256": "3b5194841f27d6f6fe9f4c32fc97bf5b2d850b3b5e52eabccffb257a9026443b"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py",
+      "baseline_sha256": "5ffefceaa16d4f67742c8cac51db452dfa8734c5c07332cb4cd2cc6c975f92d2",
+      "current_sha256": "ee5775ecfface159839f9b26999759a20c4495c0a3b40bf7fab761b57be06311"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py",
+      "baseline_sha256": "a40caed2ae727e4d83eefb54330e30d10a4cd9e0b0a0b03660bb88f35da8f263",
+      "current_sha256": "f458144dbc00f07fcd3427c25cbff012abf3aa36a3f0aaec13a397083bac56f3"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py",
+      "baseline_sha256": "ef25aacad5636aebbe08beea67ada40021b0176c27a82687394dafd003112ff0",
+      "current_sha256": "1b9f13ce2ae344d652aff7de8606156b8649d271a51df87114709dcf35aea1c3"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py",
+      "baseline_sha256": "0fce5a211ea5a3c1a9402f6594ec07d0a756bdd23cb53088a84a81d118b5183c",
+      "current_sha256": "1b70eb4ced07f14f21852b35350c13d2d323f7b52f95db47bf86776ab11535dd"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py",
+      "baseline_sha256": "448b576755718955f5ecbe354d4a2bc588452a16ffcb35163f0f1aed220a92af",
+      "current_sha256": "98b66f3aab784b786213a966b28b6d6170533f9b5ab59acea6892fdae1d597e1"
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/README.md",
+      "baseline_sha256": "bc62bd3759a1c4b14b40b7b88e04f96b2f5e69f4241356a581024a330f70ee6b",
+      "current_sha256": "a62bc7035ad4dd9a1f39aef6e5d39d5c54e28897f91f20790f8fc97b5f4ca622"
+    }
+  ],
+  "added_entries": [
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/events.py",
+      "kind": "file",
+      "sha256": "39493f50ef9ba1e78e6384f7bc73d47b5740964f6ab36f15514d1aeaff20b527"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py",
+      "kind": "file",
+      "sha256": "6510c6871be5219f22de518a6da8758e4a69469e02766f4bcb2e7b43cac35bcf"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_csv.py",
+      "kind": "file",
+      "sha256": "64597e8d6e88fac17c2464a0472bcd91cf1aef321fc60bd1f03d9784f1ccdff9"
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_p03_events.py",
+      "kind": "file",
+      "sha256": "e07841300d349fc67d739eeb8703dcd1bbf43ee99044841979fc9f4a14c4ea1a"
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/05_events_v1",
+      "kind": "directory",
+      "sha256": null
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/event_context.template.json",
+      "kind": "file",
+      "sha256": "9e7039e21bbd1f657621cc292e90be59e588463b937dcce4987ee9b5fe3b7c1f"
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.example.csv",
+      "kind": "file",
+      "sha256": "3a0978f6e77da7ec6f1138cc77d76a8ba1174ab6be0ae860b3d6f8ac2b94a1da"
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.template.csv",
+      "kind": "file",
+      "sha256": "8a30dd442938b7792b7f903a89731c6a4c1d0ce3aac29639965ad84efdd4affa"
+    }
+  ],
+  "missing_entries": [],
+  "original_sources": {
+    "checked": 50224,
+    "changed": []
+  },
+  "original_phase1_audit": {
+    "checked": 14,
+    "index_sha256": "f3665d0f80713e2aaff837b6d78d156ea2a71d7b2a6571ecde35d1cc50af5f45",
+    "changed": []
+  },
+  "frozen_config_sha256": "017f229e03793beec4693190a08e6d90c47dbd5ac213175ddacb88acdba606fe",
+  "protected_policy": "All baseline entries outside the exact 18 active-interface/doc/test files match; no firmware/archive/historical-data/result changes. Migration snapshot not rewritten.",
+  "evidence_directory": "05_results_and_figures/03_events_interface_validation_20261209"
+}

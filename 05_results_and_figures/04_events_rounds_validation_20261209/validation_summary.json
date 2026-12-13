@@ -1,0 +1,110 @@
+{
+  "status": "PASS_SOFTWARE_INTERFACE_REGRESSION",
+  "gen4": {
+    "tests": 655,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "organizer": {
+    "tests": 26,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "qt": {
+    "branches": [
+      "01_qt_host",
+      "02_siteb_usw3_candidate"
+    ],
+    "app_and_runtime_builds": 4,
+    "legacy_runtime_modes": 12,
+    "actual_qt_control_suites": 2,
+    "platform": "offscreen",
+    "strict_native_csv_tables": 14,
+    "native_qt_python_evaluations": 6
+  },
+  "changes": {
+    "standard_fields": 11,
+    "native_event_types": [
+      "OCCLUSION",
+      "STOP_TX",
+      "POWER_OFF",
+      "COMM_DROP",
+      "NODE_REBOOT"
+    ],
+    "legacy_event_types": [
+      "BIAS",
+      "DROPOUT"
+    ],
+    "legacy_aliases": true,
+    "boundary_policy": "per-anchor inclusive union, half-width=(event+alignment uncertainty ms)/1000; zero excludes none; unknown sensitivity unavailable",
+    "round_policy": "all declared observed rounds including event-free rounds; explicit bounds or honest NA denominators",
+    "no_annotation_leakage": "CLI checks compare replay_frames, health_diagnostics, scored_frames and metrics bytes across new/legacy/no-event runs"
+  },
+  "original_source_check": {
+    "original_sources": {
+      "checked": 50224,
+      "changed": []
+    },
+    "original_phase1_audit": {
+      "checked": 14,
+      "index_sha256": "f3665d0f80713e2aaff837b6d78d156ea2a71d7b2a6571ecde35d1cc50af5f45",
+      "changed": []
+    },
+    "frozen_config_sha256": "017f229e03793beec4693190a08e6d90c47dbd5ac213175ddacb88acdba606fe",
+    "migration_manifest_sha256": "c6818f28723d5dc7704e7049b984d795d912e8aa6785afd73bfff10b3b9d6559"
+  },
+  "workspace_change_counts": {
+    "existing_entries": 50536,
+    "modified_active_files": 23,
+    "new_active_files": 7,
+    "removed": 0
+  },
+  "source_sha256": {
+    "02_upper_host_pc/README.md": "7cdf1dc2aab5c3f2749bbe94f1806716b349c919c9d8546e7d284f3ac98b668f",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h": "a1d93cdb849889b36a0dd1d848af083b6346b3c947d45569d1e6d379eee1475d",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/E2Control.h": "e13c5fbde697395b80322be7e4453b1f6ca0e51c6923407e82b04d1aac29d8ae",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/MainWindow.cpp": "15640dbe332f91ad26cbea48cc73e00ba13903506cd9c2a72991d5e599ae390e",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.cpp": "30bb323fa426f533d3cf462a3ef2a21b62b13e748018dd369a3c56bda2276a98",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.pro": "f0de968f610213e7166974a2fb388178d15063da9b8897baf99aa0b8172664f3",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/slot_system_ui.pro": "1ec1286f257a4669ee4d7de1572dc59947e17197a4c25e2500f5c058c3a992a1",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h": "331292b405f6285d3e0565eb0cb12bfb6ddbd8960af450d43e4c2680cb2b98a3",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/E2Control.h": "e13c5fbde697395b80322be7e4453b1f6ca0e51c6923407e82b04d1aac29d8ae",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/MainWindow.cpp": "e9e61c40a7e2c9416d8e17a2d0d20febefa0a3def15d744e51fe3dcf433de273",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.cpp": "e04ee3bf7f2a063b0b8471b0b242e0af79e187407dc57d204df021f5497d88f0",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.pro": "f0de968f610213e7166974a2fb388178d15063da9b8897baf99aa0b8172664f3",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/slot_system_ui.pro": "1ec1286f257a4669ee4d7de1572dc59947e17197a4c25e2500f5c058c3a992a1",
+    "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md": "3028ea4ee50b8266fe4ce6071fc6985ec6f032cd8961fdddfc862afd7e19fcdb",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/README.md": "3fa59d0d43277505aaf775e98031fa1d7fd9fbce004f9fed234ca5f5eeb50c7a",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py": "ead691ec298b3f43251954e95d1dbaa78122646a50c4839f3ce497479daab196",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py": "27ea12aa545a7d3b443bcaf71f2dd5a368e08695ad496dceb51bbc9a7e9a2420",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py": "2cc0a1059ee139328cb0829084f8f177f651cce26f834eef1b8ca432339fe046",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py": "9b8abe52e0a953b76b4956d8165495aebb0124993f92952b18796b40ee71ceb3",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py": "eae972688cb0b0db549d67c4ab094f131028be393b017c146b0560b9537aff94",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py": "4312ce0a2f90d530791bfec7a042414ee8328035a02b8478d9dfbd2d4a7dd753",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/watchdog_delivery_report.md": "2d68b699226b3e1c2448702e40f09cc6d175c14f30a1b676f217e7ee9c35d5e4",
+    "04_data_and_schemas/01_schemas_and_protocols/README.md": "b1fa74811bd05fe775c9042be3c01fbcfc5c689e5f366633229191e0684a016b",
+    "02_upper_host_pc/StandardEventLog.h": "a283d4fc602561ce4463e90a63c3fafbfe7081b8bd22084bbc1e7445d6a0bd05",
+    "02_upper_host_pc/StandardEventsRuntimeTests.h": "ff9f5b0ad723ee3c5bf7f76aab7898ad74cc460353628bc3332e3f488b75a3eb",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_compatibility.py": "39991cb572c4232a0974f56bc211b169fc17191224eeb7dd956a12e668e27d65",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_sensitivity.py": "9f0ffcea23d139fafa8db5ef3c3c1f54e6909b4d4d4c735c5a6067bca5a78398",
+    "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events_config.template.json": "e485085c5f568f6b2309f28e35b5baa5b6e0996651b07cdbe269003e27e9b597",
+    "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.types.synthetic.csv": "a5c308473d9ef3ba3cb929860e2e428541baa61d68b334b1c5f5a67daf70b4d4",
+    "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/event_context.rounds.synthetic.json": "b29af2fa8433f44775eaaf40762ae76ea15296af4c1f254f1b86ed3756597015"
+  },
+  "fixed_review_findings": [
+    "declared event-free rounds retained in round scope",
+    "native Qt interval IDs positive integers and confirm_source MANUAL_BTN; old operation IDs/semantics kept in notes",
+    "Qt time_uncert_ms matches Python finite [0,1e12] contract"
+  ],
+  "known_baseline_issue": "SiteB wave device cycle_id=7 fails the pre-existing P03 contiguous session-ID check both before and after; check not weakened, non-clock CSV fields and PCM bytes match baseline.",
+  "limitations": [
+    "Software synthetic verification only; no manual desktop or hardware acceptance.",
+    "Qt stores integer microseconds but wall-clock resolution is 1ms.",
+    "Physical station mapping, independent source provenance and PC/device alignment must be supplied and verified externally.",
+    "Old raw P03 BLOCK operations lack precise event types; use native events.csv for new fault kinds.",
+    "Round observations of zero duration cannot define a positive evaluation interval; do not invent elapsed time.",
+    "All-unknown legacy uncertainty retains nominal metrics only; type in derived evaluation tables is deliberately lowercase, strict source reader preserves uppercase."
+  ]
+}

@@ -1,0 +1,7 @@
+//arch = zynq; split = false; format = BIN
+the_ROM_image:
+{
+	[bootloader]C:\Users\yuwenjie\Desktop\system_project\system_wave_capture\vitis\platform\export\platform\sw\boot\fsbl.elf
+	C:\Users\yuwenjie\Desktop\system_project\system_wave_capture\vitis\Base_station\_ide\bitstream\system_wrapper.bit
+	C:\Users\yuwenjie\Desktop\system_project\system_wave_capture\vitis\Base_station\build\Base_station.elf
+}

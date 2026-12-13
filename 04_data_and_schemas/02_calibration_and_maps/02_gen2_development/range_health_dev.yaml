@@ -1,0 +1,54 @@
+version: RH0-CANDIDATE-2026-10-27
+status: DEVELOPMENT_NOT_FROZEN
+data_split:
+  calibration_points: [P1, P2, P3, P4]
+  evaluation_points: [P5, P6, P7, P8, P9]
+  note: P1-P4 set all calibration thresholds; all P1-P9 outputs remain development results because there is only one historical session and it has already been inspected.
+measurement_model:
+  tag_z_m: 0.0
+  apply_anchor_offset: true
+  sigma_floor_m: 0.01
+  range_source: latest_host_sound_speed_report_times_tof
+feature_mapping:
+  lower_quantile: 0.90
+  upper_quantile: 0.995
+  interpolation: linear_clipped_0_1
+  mad_window: 15
+  mad_min_history: 5
+  jump_min_history: 1
+  calibration_warmup_frames_per_point: 5
+state_machine:
+  suspect_health_threshold: 0.60
+  normal_health_threshold: 0.75
+  bad_health_threshold: 0.25
+  bad_consecutive: 3
+  recovery_health_threshold: 0.75
+  recovery_good_consecutive: 3
+  recovery_hold_frames: 5
+  stale_factor_of_anchor_period: 3.0
+ablation:
+  fixed_gate_feature: innovation_abs_m
+  fixed_gate_threshold: calibration_Q99.5
+  fixed_gate_bootstrap_frames: 5
+  min_anchors_2d: 3
+  jacobian_rank_tolerance: 1.0e-8
+  max_jacobian_condition: 100.0
+  health_r_multiplier_max: 10.0
+  recovery_r_multiplier: 10.0
+solver:
+  initial_x_m: -4.96
+  initial_y_m: 3.36
+  max_iterations: 30
+  step_tolerance_m: 1.0e-7
+  damping: 1.0e-3
+  field_min_x_m: -20.0
+  field_max_x_m: 10.0
+  field_min_y_m: -10.0
+  field_max_y_m: 15.0
+evidence_limits:
+  device_measurement_id_available: false
+  device_sample_timestamp_available: false
+  sensor_height_verified: false
+  per_channel_delay_verified: false
+  independent_dropout_event_truth_available: false
+  parameters_frozen: false

@@ -1,0 +1,10 @@
+{
+  "anchor_addresses": {
+    "BS1": null,
+    "BS2": null,
+    "BS3": null,
+    "BS4": null
+  },
+  "time_uncert_ms": null,
+  "notes": "请用核验过的实物站址与人工确认误差填写；null禁止用于正式采集"
+}

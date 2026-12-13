@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "python3",
+    "-B",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider",
+    "v1_hierarchical/tests"
+  ],
+  "cwd": "03_algo_python/04_gen4_v1_hierarchical_mst",
+  "name": "gen4_pytest_176",
+  "passed": true,
+  "returncode": 0,
+  "stderr": "",
+  "stdout": "........................................................................ [ 40%]\n........................................................................ [ 81%]\n................................                                         [100%]\n176 passed in 19.76s\n"
+}

@@ -1,0 +1,9 @@
+dataset,method,count,mean_m,median_m,rmse_m,p95_m,p99_m,max_m,position_valid_rate,status,evidence_status,reason
+P5,Raw device position,538,1.57193645,1.61472822,1.66554639,1.62773759,5.01031324,5.23119927,,DESCRIPTIVE_ONLY_NOT_COMMON_CYCLE_REPLAY,已由数据验证,Metrics cover logged numeric rows only; the common time-grid denominator and competing methods are unavailable.
+P5,Fixed Gate,,,,,,,,,NOT_COMPUTED,缺少证据,Fixed-gate executable implementation/threshold not supplied.
+P5,Range Health soft,,,,,,,,,NOT_COMPUTED,缺少证据,Executable Range Health implementation and Q90-Q99.5 mapping not supplied.
+P5,Range Health isolation,,,,,,,,,NOT_COMPUTED,缺少证据,Executable isolation/recovery implementation not supplied.
+P7,Raw device position,843,1.32947144,0.0869212287,3.99852527,12.7422522,12.7439767,12.7464386,,DESCRIPTIVE_ONLY_NOT_COMMON_CYCLE_REPLAY,已由数据验证,Metrics cover logged numeric rows only; the common time-grid denominator and competing methods are unavailable.
+P7,Fixed Gate,,,,,,,,,NOT_COMPUTED,缺少证据,Fixed-gate executable implementation/threshold not supplied.
+P7,Range Health soft,,,,,,,,,NOT_COMPUTED,缺少证据,Executable Range Health implementation and Q90-Q99.5 mapping not supplied.
+P7,Range Health isolation,,,,,,,,,NOT_COMPUTED,缺少证据,Executable isolation/recovery implementation not supplied.

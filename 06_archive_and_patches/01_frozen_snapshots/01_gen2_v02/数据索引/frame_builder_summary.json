@@ -1,0 +1,28 @@
+{
+  "source_root": "/home/xyhi/jrj/system/Indoor_Localization_Organized_20261027/Indoor_Localization_Organized",
+  "source_hashes": {
+    "E01_Static_9Point/Raw_Cumulative/E01_Static_9Point_Original_Cumulative_Ultrasonic_20260904_Raw_Cumulative_original_tof_010.csv": "b75980e299b0b7fa5eeb63d9e902ff7869c267c40e3bdaeb6e5ef2e2a33fce0e",
+    "E01_Static_9Point/Raw_Cumulative/E01_Static_9Point_Original_Cumulative_Ultrasonic_20260904_Raw_Cumulative_original_ranging_007.csv": "87e7b4bd48c972b001a1fe0b562d36ff32b0f477dd01b7a3eae3d68cd41ef0fa",
+    "E01_Static_9Point/Master_Derived/E01_Static_9Point_Mixed_LOS_Anomalies_Ultrasonic_20260904_Master_Derived_derived_tof_071.csv": "7c667ac891a91f9ccae460f2cb88c28bf715707f3bf9f16fd509760146cce57b"
+  },
+  "audit": {
+    "candidate_cycles": 1505,
+    "strict_complete_cycles": 1014,
+    "replay_eligible_cycles": 1190,
+    "reason:inter_anchor_gap_exceeded": 179,
+    "reason:missing_slot": 482,
+    "reason:unlabelled_point": 14,
+    "reason:NONE": 1014,
+    "reason:missing_slot0_boundary_ambiguous": 280,
+    "reason:new_slot0_before_completion": 3,
+    "exact_duplicate_extra_rows": 35,
+    "reason:exact_duplicate_row": 35,
+    "reason:non_increasing_slot": 6,
+    "raw_rows": 5191,
+    "source_rows_referenced": 5191
+  },
+  "complete_frames": 1014,
+  "incomplete_frames": 491,
+  "max_inter_anchor_gap_s": 0.75,
+  "max_complete_span_s": 1.8
+}

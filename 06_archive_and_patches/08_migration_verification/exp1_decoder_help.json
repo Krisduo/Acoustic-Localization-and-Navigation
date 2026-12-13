@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "python3",
+    "-B",
+    "exp_capture.py",
+    "--help"
+  ],
+  "cwd": "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints",
+  "name": "exp1_decoder_help",
+  "passed": true,
+  "returncode": 0,
+  "stderr": "",
+  "stdout": "usage: exp_capture.py [-h] (--port PORT | --decode DECODE) [--baud BAUD]\n                      [--counter COUNTER] --output OUTPUT [--log {0,1}]\n\nPS UART1 实验采集与 EXL1 离线解码\n\noptions:\n  -h, --help         show this help message and exit\n  --port PORT        UART1 debug 对应的 PC 串口设备\n  --decode DECODE    离线解码已有原始二进制文件\n  --baud BAUD        串口波特率，默认115200\n  --counter COUNTER  实时模式必需：持久递增计数文件\n  --output OUTPUT    必须不存在的新采集目录\n  --log {0,1}        可选：打开后发送 EXP_LOG 0/1\n"
+}

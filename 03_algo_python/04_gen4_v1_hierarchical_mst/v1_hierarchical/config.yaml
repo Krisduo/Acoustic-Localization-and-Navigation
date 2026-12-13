@@ -1,0 +1,53 @@
+version: HRH-1.0-2026-12-08
+status: ENGINEERING_FROZEN_NOT_STATISTICALLY_VALIDATED
+anchors:
+  BS1: {xy_m: [-9.92, 6.72], z_m: 1.098}
+  BS2: {xy_m: [0.0, 6.72], z_m: 1.087}
+  BS3: {xy_m: [0.0, 0.0], z_m: 1.126}
+  BS4: {xy_m: [-9.92, 0.0], z_m: 1.112}
+measurement:
+  sigma0_m: 0.20
+  stale_s: 6.0
+  legacy_tag_z_m: 0.0
+  legacy_offsets_applied: false
+prior:
+  initial_variance_m2: 25.0
+  q_pos_m2_per_s: 0.04
+  sigma_v_m_sqrt_s: 0.10
+health:
+  tau0: 1.5
+  gamma: 2.0
+  kappa_plus: 0.25
+  kappa_minus: 0.75
+  alpha_c: 0.25
+  alpha_m: 0.15
+  h_soft: 3.0
+  h_iso: 10.0
+  h_min: 0.02
+  degraded_below: 0.60
+  bad_abs_nu_norm: 4.0
+  k_iso: 3
+  tau_rec: 2.0
+  k_enter: 3
+  k_hold: 5
+  recovery_min_health: 0.60
+geometry:
+  min_tracking_anchors: 2
+  min_cold_anchors: 3
+  min_recovery_anchors: 3
+  lambda_crit: 0.10
+solver:
+  max_iterations: 60
+  step_tolerance_m: 0.000001
+  damping: 0.000001
+  max_backtracks: 24
+  huber_delta: 1.345
+fde:
+  enter_chi2: 6.635
+  exit_chi2: 3.841
+  good_frames_to_readmit: 3
+evaluation:
+  ellipse_chi2_95: 5.991
+  error_recovery_threshold_m: 0.50
+  error_recovery_consecutive: 3
+  corridor_direction_xy: null

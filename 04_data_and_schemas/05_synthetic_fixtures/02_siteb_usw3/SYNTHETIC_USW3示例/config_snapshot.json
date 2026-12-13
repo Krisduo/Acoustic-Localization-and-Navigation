@@ -1,0 +1,19 @@
+{
+    "anchor_acoustic_center_height_m": "UNKNOWN",
+    "anchor_coordinates_m": "UNKNOWN",
+    "anchor_mapping": "UNKNOWN",
+    "device_tick_semantics": "BRAM_COMPLETE_ISR_NOT_WAVEFORM_FIRST_SAMPLE",
+    "firmware_sha256": "UNKNOWN",
+    "firmware_version": "UNKNOWN",
+    "host_receive_time_semantics": "GUI_CALLBACK_TIME_NOT_DEVICE_SAMPLE_TIME",
+    "measurement_period_s": "UNKNOWN",
+    "node_measurement_height_m": "UNKNOWN",
+    "operator_event_semantics": "CONFIRMATION_AFTER_PHYSICAL_ACTION",
+    "operator_event_uncertainty_s": "UNKNOWN",
+    "protocol_version": "USW3",
+    "session_id": "e804db15-396e-4a9f-a712-38360006fd26",
+    "site_id": "UNKNOWN",
+    "sound_speed_m_s": "UNKNOWN",
+    "tof_delay_compensation": "UNKNOWN",
+    "waveform_enabled_default": false
+}

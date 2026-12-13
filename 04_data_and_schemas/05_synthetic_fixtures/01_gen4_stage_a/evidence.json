@@ -1,0 +1,9 @@
+{
+  "evidence": "DETERMINISTIC_SYNTHETIC_SOFTWARE_FIXTURE_NOT_BOARD_CAPTURE",
+  "construction": "tests.test_run_session.csv_session with frozen config",
+  "position_xy_m": [-5.0, 3.0],
+  "measurement_count": 5,
+  "solve_count": 10,
+  "crc_validated": false,
+  "physical_events_available": false
+}

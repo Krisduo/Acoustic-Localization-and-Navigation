@@ -1,0 +1,13 @@
+{
+  "m0_m3": {
+    "rows": 4644,
+    "max_abs_numeric_delta": 0.0,
+    "status": "PASS"
+  },
+  "m4": {
+    "rows": 1161,
+    "max_abs_numeric_delta": 0.0,
+    "status": "PASS"
+  },
+  "m5_rows": 1161
+}

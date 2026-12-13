@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "python3",
+    "-B",
+    "-m",
+    "v1_hierarchical.run_session",
+    "--help"
+  ],
+  "cwd": "03_algo_python/04_gen4_v1_hierarchical_mst",
+  "name": "run_session_help",
+  "passed": true,
+  "returncode": 0,
+  "stderr": "",
+  "stdout": "usage: run_session.py [-h] --log_dir LOG_DIR [--events EVENTS] [--gt GT]\n                      [--output OUTPUT] [--config CONFIG]\n\nStage A 软件一命令回放；不代表板级验收\n\noptions:\n  -h, --help         show this help message and exit\n  --log_dir LOG_DIR  只读采集目录；优先重解码 raw.bin\n  --events EVENTS    评价专用独立事件 CSV，秒数相对 timestamp_origin_us\n  --gt GT            评价专用精确 attempt_id 对齐的 JSON 或 CSV\n  --output OUTPUT    新结果目录；默认新工作区 05_results_and_figures/02_gen4_mst_ablation_\n                     outputs/01_formal_results 下唯一 UTC 目录\n  --config CONFIG    只读配置路径\n"
+}

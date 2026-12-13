@@ -1,0 +1,1902 @@
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h
+@@ -59,9 +59,9 @@
+         return (escaped.join(',') + '\n').toUtf8();
+     }
+     void work() {
+-        QFile files[6]; // MODIFIED: sixth file is E2 events.csv.
++        QFile files[6]; // MODIFIED: sixth file is E2 p03_events.csv.
+         const QStringList names{"event_log.csv", "cycle_log.csv", "position_log.csv",
+-                                "waveform_index.csv", "status_log.csv", "events.csv"};
++                                "waveform_index.csv", "status_log.csv", "p03_events.csv"};
+         for (int i = 0; i < names.size(); ++i) {
+             files[i].setFileName(directory_ + '/' + names[i]);
+             if (!files[i].open(QIODevice::WriteOnly | QIODevice::NewOnly))
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/check_e2_logs.py
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/check_e2_logs.py
+@@ -44,8 +44,8 @@
+ 
+ def check(folder):
+     folder = Path(folder)
+-    events = read_csv(folder / "events.csv", EVENT_HEADER)
+-    require(events, "events.csv has no events")
++    events = read_csv(folder / "p03_events.csv", EVENT_HEADER)
++    require(events, "p03_events.csv has no events")
+     require([row["event_id"] for row in events]
+             == [f"E2E{i:05d}" for i in range(1, len(events)+1)],
+             "event IDs are not contiguous")
+--- a/02_upper_host_pc/01_qt_host/slot_system_ui/test_p03_schema.py
++++ b/02_upper_host_pc/01_qt_host/slot_system_ui/test_p03_schema.py
+@@ -10,7 +10,7 @@
+ headers = re.findall(r'QString\("(session_id,[^"\n]+)"\)\.split', source)
+ by_name = {}
+ for h in headers:
+-    if "round_id" in h:  # MODIFIED: E2 events.csv has its own focused validator.
++    if "round_id" in h:  # MODIFIED: E2 p03_events.csv has its own focused validator.
+         continue
+     if "event_code" in h:
+         name = "event_log"
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h
+@@ -63,7 +63,7 @@
+     void work() {
+         QFile files[8]; // MODIFIED: add raw TOF and scheduler-cycle status.
+         const QStringList names{"event_log.csv", "cycle_log.csv", "position_log.csv",
+-                                "waveform_index.csv", "status_log.csv", "events.csv",
++                                "waveform_index.csv", "status_log.csv", "p03_events.csv",
+                                 "tof_raw.csv", "cycle_status.csv"};
+         for (int i = 0; i < names.size(); ++i) {
+             files[i].setFileName(directory_ + '/' + names[i]);
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/check_e2_logs.py
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/check_e2_logs.py
+@@ -45,8 +45,8 @@
+ 
+ def check(folder):
+     folder = Path(folder)
+-    events = read_csv(folder / "events.csv", EVENT_HEADER)
+-    require(events, "events.csv has no events")
++    events = read_csv(folder / "p03_events.csv", EVENT_HEADER)
++    require(events, "p03_events.csv has no events")
+     require([row["event_id"] for row in events]
+             == [f"E2E{i:05d}" for i in range(1, len(events)+1)],
+             "event IDs are not contiguous")
+--- a/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/test_p03_schema.py
++++ b/02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/test_p03_schema.py
+@@ -10,7 +10,7 @@
+ headers = re.findall(r'QString\("(session_id,[^"\n]+)"\)\.split', source)
+ by_name = {}
+ for h in headers:
+-    if "round_id" in h:  # MODIFIED: E2 events.csv has its own focused validator.
++    if "round_id" in h:  # MODIFIED: E2 p03_events.csv has its own focused validator.
+         continue
+     if "event_code" in h:
+         name = "event_log"
+--- a/02_upper_host_pc/README.md
++++ b/02_upper_host_pc/README.md
+@@ -11,4 +11,12 @@
+ - `02_upper_host_pc/03_timeslot_reference/TIMESLOTSYSTEM/src/main.cpp`
+ - `02_upper_host_pc/01_qt_host/slot_system_ui/main.cpp`
+ 
+-原件字节按根SHA256清单核验；生成的README不写入冻结包或固件内部。
++## E2 事件文件
++
++两套活动 Qt logger 现在将原有操作点写到 `p03_events.csv`（主线8列、SiteB11列），对应检查器同步使用新文件名。时钟、操作状态机和原始列定义不变；`event_log.csv` 等其他日志不变。
++
++标准 `events.csv` 专用于11列物理事件区间，不能把 `BLOCK_ON`/`BLOCK_OFF` 操作点直接改列名冒充区间。显式转换命令见 `../03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md`；字段与时钟规范见 `../04_data_and_schemas/01_schemas_and_protocols/README.md`。
++
++历史目录里的旧 `events.csv` 不改名、不覆写。退出时未记录 `BLOCK_OFF` 的事件保留空结束时间，不用退出时间补齐。当前修改不包含手工 UI 或板级验收。
++
++根SHA256清单仍是迁移完成时的历史快照；本次活动接口变更不回写该快照。冻结包和固件内部保持原字节。
+--- a/03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md
++++ b/03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md
+@@ -1,3 +1,24 @@
+ # 03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints
+ 
+-G3 ACTIVE审计入口：从本目录运行 `python3 -B exp_capture.py --help`。本地文件仅转发到新根 `01_lower_firmware_ps_pl/01_active_mobile_positioning/tools/exp_capture.py`；唯一实现及其tests/test_exp_*.py原样保留，不抽离工程、不建立第二份解码实现。
++G3 ACTIVE审计入口：从本目录运行 `python3 -B exp_capture.py --help`。`exp_capture.py` 仅转发到新根 `01_lower_firmware_ps_pl/01_active_mobile_positioning/tools/exp_capture.py`；唯一实现及其tests/test_exp_*.py原样保留，不抽离工程、不建立第二份解码实现。
++
++## 标准事件入口
++
++`events.py` 转发到Gen4唯一共享实现，支持 `check`、`write` 和显式 `convert-p03`，不依赖旧工作区或当前cwd。规范和模板见 `../../../04_data_and_schemas/01_schemas_and_protocols/README.md`。
++
++```bash
++python3 -B events.py --help
++python3 -B events.py check /absolute/path/to/events.csv
++python3 -B events.py convert-p03 \
++  --input /absolute/path/to/p03_events.csv \
++  --output /absolute/path/to/new_events.csv \
++  --anchor-map /absolute/path/to/verified_anchor_addresses.json \
++  --confirm-source MANUAL_BTN \
++  --time-uncert-ms <实际确认不确定度毫秒>
++```
++
++`--anchor-map` 是显式核对过的JSON对象，例如 `{"BS1":"0x02","BS2":"0x04"}` 仅演示结构，不能当作真实站址配置。输出可命名为新采集目录内的 `events.csv`，已有文件一律不覆盖。历史旧文件可显式作为input，但不改其文件名或内容。
++
++`write --help` 列出11个字段参数，用于创建一个明确确认的事件；多事件由共享 `write_events(path, rows)` API一次写入。转换按BLOCK_ON/OFF生成区间，空结束保持空值，不伪造关闭动作。`check`/转换仅检查结构与可验证的操作顺序，不证明时钟已同步、事件独立性或实验完整性。
++
++评价还需 `run_session --events ... --event-context ...`，上下文必须来自独立对齐证据；未知时不得用第一事件或设备时间替代PC原点。
+--- a/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/check_siteb_session.py
++++ b/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/check_siteb_session.py
+@@ -42,13 +42,13 @@
+         return list(csv.DictReader(handle))
+ 
+ 
+-events = rows("events.csv")
++events = rows("p03_events.csv")
+ tof = rows("tof_raw.csv")
+ cycles = rows("cycle_status.csv")
+ if not events or not tof or not cycles: fail("events/TOF/cycle table is empty")
+ if any(row["event_uncertainty_s"] != str(config["operator_event_uncertainty_s"])
+        for row in events):
+-    fail("events.csv uncertainty differs from config snapshot")
++    fail("p03_events.csv uncertainty differs from config snapshot")
+ if any(row["range_valid"] == "true" and row["slot_status"] != "0" for row in tof):
+     fail("non-OK slot was marked as valid range")
+ valid_keys = [(r["node_addr"], r["boot_id"], r["measurement_id"])
+--- a/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py
++++ b/03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py
+@@ -91,7 +91,7 @@
+     evidence.mkdir(parents=True, exist_ok=True)
+     for name in ("tof_raw.csv", "cycle_status.csv", "config_snapshot.json"):
+         shutil.copy2(sessions["wave"] / name, evidence / name)
+-    shutil.copy2(sessions["e2"] / "events.csv", evidence / "events.csv")
++    shutil.copy2(sessions["e2"] / "p03_events.csv", evidence / "p03_events.csv")
+ 
+     result = {
+         "evidence_class": "SOFTWARE_SIM_PASS",
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/README.md
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/README.md
+@@ -25,4 +25,23 @@
+ 
+ 旧保护清单及其绝对键保持原字节。新路径解析仅用根迁移清单找到新副本/迁移前保全原件，对原摘要逐项复核，缺失清单或未映射路径即失败，绝不回退旧工作区。根清单记录活动文件的新摘要与原件摘要，二者不混淆。
+ 
+-本代仍为176项原测试，只调整7份实现/测试的资源定位（含合成benchmark入口），未删断言、跳过测试、调历史分数或重生成旧证据。隔离运行结果以根第二阶段完成报告及机器日志为准；不构成硬件、真实实验或精度标定通过。
++迁移阶段的176项原测试及路径适配记录属于历史基线，以根第二阶段完成报告为准。后续事件接口新增测试不回写该报告或根迁移哈希快照；活动文件存在预期的新差异，不等于迁移时证据失效。
++
++## 标准 events.csv
++
++字段定义、原样示例与上下文模板见 `../../04_data_and_schemas/01_schemas_and_protocols/README.md`。输入严格为11列，时间为PC Unix整数微秒、基站索引一基；旧五列相对秒表不自动兼容。
++
++```bash
++python3 -B -m v1_hierarchical.event_csv --help
++python3 -B -m v1_hierarchical.event_csv check /absolute/path/to/events.csv
++python3 -B -m v1_hierarchical.run_session --log_dir /absolute/path/to/capture \
++  --events /absolute/path/to/events.csv \
++  --event-context /absolute/path/to/event_context.json \
++  --output /absolute/path/to/new_result
++```
++
++`--event-context` 显式声明session/round、PC与设备原点、boot、地址及对齐不确定度；缺少时拒绝计算事件延迟，不猜测时钟。单轮用一个对象，多轮用对象数组，必须列全事件涉及的轮次。`replay` 同样支持此参数。定位/Health重放完成后，只有评价器读取事件和上下文，算法输入hash不包含这些标签。
++
++Qt操作点须用 `event_csv convert-p03` 显式配对，新文件名为 `p03_events.csv`；完整用法见Gen3的 `01_exl1_entrypoints/README.md`。标准读写API为 `read_events` / `write_events`，共享唯一实现；写入拒绝覆盖。
++
++`tests.run_synthetic_benchmark` 新输出标准11列与明确标记模拟的上下文；旧合成数据不重生成、不批量转换。本次仅软件接口与回归验证，不构成硬件或真实时钟校准通过。
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py
+@@ -9,6 +9,8 @@
+ import re
+ 
+ import numpy as np
++
++from .event_csv import FIELDS as EVENT_CSV_FIELDS, align_events, read_events
+ 
+ 
+ METHOD_ORDER = ("B0", "B1a", "B1b", "H1", "H2")
+@@ -56,6 +58,8 @@
+     "readmission_observed_followup_s", "error_recovery_time_s", "error_recovery_censored",
+     "error_recovery_observed_followup_s", "error_recovery_run_start_s",
+     "error_recovery_confirmation_s", "config_hash", "input_hash",
++    "session_id", "round_id", "target_bs_idx", "target_bs_addr", "start_ts_pc_us", "end_ts_pc_us",
++    "confirm_source", "time_uncert_ms", "notes", "aligned_time_uncert_ms",
+ ]
+ NO_EVENTS_REASON = (
+     "No independently annotated physical events; historical labels and missing ranges "
+@@ -178,26 +182,17 @@
+     return result
+ 
+ 
+-def _events(events_path):
+-    """独立性必须整份事件文件逐行成立；任何一行非 1 则全局禁止检测评价。"""
++def _events(events_path, context_path, metadata, anchors):
+     if events_path is None:
++        if context_path is not None:
++            raise ValueError('--event-context requires --events')
+         return [], NO_EVENTS_REASON
+-    rows = _read_csv(events_path, ("anchor_id", "event_type", "start_s", "end_s", "independent_truth"))
++    rows = read_events(events_path)
+     if not rows:
++        if context_path is not None:
++            align_events(rows, context_path, metadata, anchors)
+         return [], NO_EVENTS_REASON
+-    if any(row["independent_truth"].strip() != "1" for row in rows):
+-        return [], "Event metrics disabled: independent_truth must be 1 for EVERY row."
+-    result = []
+-    for index, row in enumerate(rows, 1):
+-        kind, anchor = row["event_type"].strip().lower(), row["anchor_id"].strip()
+-        start = _number(row["start_s"])
+-        end = None if not row["end_s"].strip() else _number(row["end_s"])
+-        if kind not in {"bias", "occlusion", "dropout"} or not anchor or not math.isfinite(start):
+-            raise ValueError(f"Invalid independent event row {index}")
+-        if end is not None and (not math.isfinite(end) or end < start):
+-            raise ValueError(f"Invalid independent event end in row {index}")
+-        result.append({"event_id": index, "anchor_id": anchor, "event_type": kind, "start_s": start, "end_s": end})
+-    return result, ""
++    return align_events(rows, context_path, metadata, anchors)
+ 
+ 
+ def _corridor(config):
+@@ -576,15 +571,15 @@
+     for row in summaries:
+         if row["point_id"] == "ALL":
+             lines.append("| " + " | ".join(text(row[k]) for k in columns) + " |")
+-    lines += ["", "## Independent event metrics / 独立事件评价", event_reason or "Independent events supplied; every independent_truth field was verified to equal 1.",
++    lines += ["", "## Independent event metrics / 独立事件评价", event_reason or "11-column events supplied; every confirm_source and explicit session/clock/anchor mapping were verified.",
+               "- Historical data supplies no independently established physical events. Missing ranges or historical labels never create events. "
+-              "If any input event row lacks independent_truth=1, the entire event evaluation is disabled, with NA rates/delays and retained CSV headers.",
++              "Unverified confirm_source disables the entire event evaluation; MANUAL_BTN, VIDEO_REVIEW and EXTERNAL_TRIGGER are independent declarations, not automatic physical certification. SYNTHETIC is allowed only for explicitly synthetic replay evidence.",
+               "- Exposure is a fresh AND available diagnostic sample. Normal exposure is outside all annotated event intervals for its anchor "
+               "(assumes the supplied independent event inventory is exhaustive). Normal false rejection = not submitted / normal exposure, "
+               "irrespective of algorithm state. Anomalous admission = submitted / bias-or-occlusion exposure only. Overlaps count each sample once. "
+               "Missing and stale samples are reported separately, not used as detection misses. Dropout miss rate is always NA; absent samples cannot establish it.",
+-              "- Events occupy [start_s, end_s) on the same absolute timestamp_s clock as attempts, without inferred offsets. "
+-              "Empty end is a physically unrecovered event. Isolation latency ends at the first ISOLATED during the event. "
++              "- PC microseconds are converted by (timestamp_pc_us - timestamp_origin_pc_us)/1e6 only with explicit --event-context matched to replay boot and origin. Target indices are one-based (1=BS1), unlike device bs_idx. Events occupy [start_s, end_s). Time uncertainty is preserved, not subtracted from nominal delays. "
++              "Empty end means no confirmed physical end, not an inferred ending at file close. Isolation latency ends at the first ISOLATED during the event. "
+               "Readmission ends at the first submitted PROBATION/NORMAL at or after the physical end.",
+               "- Error recovery requires evaluation.error_recovery_consecutive successive scheduled GT-scored VALID_ABS frames "
+               "with error <= evaluation.error_recovery_threshold_m. The reported time is the confirming frame timestamp minus end_s; "
+@@ -600,11 +595,11 @@
+         if row["record_type"] == "summary":
+             lines.append("| " + " | ".join(text(row[k]) for k in event_columns) + " |")
+     lines += ["", "## Usage and schema / 使用与文件定义",
+-              "Call evaluate_and_write(output_dir, attempts, rows, diagnostics, config, metadata, *, historical_directory=None, truth_path=None, events_path=None) after replay. "
++              "Call evaluate_and_write(output_dir, attempts, rows, diagnostics, config, metadata, *, historical_directory=None, truth_path=None, events_path=None, event_context_path=None) after replay. "
+               "It returns the same summary dictionaries written to metrics.csv. No annotation file is auto-discovered.",
+               "- historical_directory: original frames_complete.csv plus frames_incomplete.csv; only reconstructed_candidate_cycle_id, point_id, phase are consumed.",
+               '- truth_path / --gt: CSV attempt_id,x_m,y_m or .json {"samples":[{"attempt_id":"7:1","x_m":-5.0,"y_m":3.0}]} (also a plain sample array). JSON requires exactly these sample fields, known unique string IDs and finite numeric coordinates; malformed/unknown IDs are rejected. Missing known IDs have no aligned truth, without interpolation. Historical uncertain-phase exclusions still apply when historical labels are supplied.',
+-              "- events_path / --events: CSV anchor_id,event_type,start_s,end_s,independent_truth; types bias/occlusion/dropout; empty end allowed; independence must be literal 1 on every row. Stage A times are seconds relative to metadata.timestamp_origin_us, not a guessed host-clock transform.",
++              "- events_path / --events: exactly event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes. Types OCCLUSION/BIAS/DROPOUT; empty end means unrecovered. UTF-8, integer PC Unix microseconds, one-based BS index, explicit hex address. --event-context provides session_id,round_id,timestamp_origin_pc_us,timestamp_origin_us,boot_id,anchor_addresses,alignment_source,alignment_uncert_ms as one object or an array of explicit round contexts within one session. Missing alignment is an error, never guessed from first events, directory names or device timestamps. Old P03 point logs require explicit conversion.",
+               "- scored_frames.csv: original row columns + point/phase, GT source/eligibility, errors, NEES/ellipse coverage, radial bound, common_valid and missing_output. Predictions are not scored.",
+               "- metrics.csv: one row per method × method_valid/common_valid × ALL/historical point; explicit schedule denominators, separate validity/GT/NEES counts and error statistics.",
+               "- event_metrics.csv: record_type summary/event; exposure numerators/denominators, rates, physical-event counts, "
+@@ -614,17 +609,17 @@
+               "- metadata.json: caller metadata plus evaluation policy, source paths/SHA256, effective recovery settings and schema; nonfinite JSON numbers are null.",
+               "", "Recovery settings: " + json.dumps(_json_safe(config.get("evaluation", {})), sort_keys=True), "",
+               '## Reproduction / 复现',
+-              'Run from PaperB_RH0_Development. Choose a new output directory; existing nonempty results are never overwritten.',
++              'Run from 03_algo_python/04_gen4_v1_hierarchical_mst in the organized workspace. Choose a new output directory; existing nonempty results are never overwritten.',
+               '```bash',
+               'python -m pytest v1_hierarchical/tests -q',
+-              'python -m v1_hierarchical.run_session --log_dir /path/to/capture --events /path/to/events.csv --gt /path/to/gt.json --output /path/to/new_result',
+-              'python -m v1_hierarchical.replay --source . --format historical --output v1_hierarchical/results/new_historical_run',
++              'python -m v1_hierarchical.run_session --log_dir /path/to/capture --events /path/to/events.csv --event-context /path/to/event_context.json --gt /path/to/gt.json --output /path/to/new_result',
++              'python -m v1_hierarchical.replay --format historical --output /path/to/new_historical_result',
+               '```',
+-              'Stage A: --output defaults to a unique UTC timestamp directory under v1_hierarchical/results, outside --log_dir. Optional --config selects a configuration without modifying the frozen original. raw.bin takes priority and is decoded afresh with the protected capture tool; regenerated acceptance failures remain warnings/rejected evidence and never filter SOLVE. Without raw.bin, meas.csv and solve.csv remain runnable but UNVERIFIED. input_evidence contains copied inputs with hashes in metadata. Optional --gt and --events are read only after replay by the evaluator; omitted events yield NA event metrics.', '']
++              'Stage A: --output defaults to a unique UTC timestamp directory under 05_results_and_figures/02_gen4_mst_ablation_outputs/01_formal_results, outside --log_dir. Optional --config selects a configuration without modifying the frozen original. raw.bin takes priority and is decoded afresh with the protected capture tool; regenerated acceptance failures remain warnings/rejected evidence and never filter SOLVE. Without raw.bin, meas.csv and solve.csv remain runnable but UNVERIFIED. input_evidence contains copied inputs with hashes in metadata. Optional --gt and --events are read only after replay by the evaluator; omitted events yield NA event metrics.', '']
+     Path(path).write_text("\n".join(lines), encoding="utf-8")
+ 
+ 
+-def evaluate_and_write(output_dir, attempts, rows, diagnostics, config, metadata, *, historical_directory=None, truth_path=None, events_path=None) -> list[dict]:
++def evaluate_and_write(output_dir, attempts, rows, diagnostics, config, metadata, *, historical_directory=None, truth_path=None, events_path=None, event_context_path=None) -> list[dict]:
+     """GT 与事件只做回放后的 ID 对齐，不校准或修改算法输入。"""
+     schedule = sorted(attempts, key=lambda a: a.timestamp_s)
+     by_id = {str(a.attempt_id): a for a in schedule}
+@@ -653,7 +648,7 @@
+         clean_diagnostics.append(item)
+     anchors = sorted(set(config.get("anchors", {})) | {r["anchor_id"] for r in clean_diagnostics})
+     truth = _truth(set(by_id), historical_directory, truth_path)
+-    events, event_reason = _events(events_path)
++    events, event_reason = _events(events_path, event_context_path, metadata, anchors)
+     if any(event['anchor_id'] not in anchors for event in events):
+         raise ValueError('Unknown anchor in independent event annotations')
+     corridor = _corridor(config)
+@@ -691,6 +686,10 @@
+         "historical_truth_status": "approximate static development annotations, not blind continuous truth",
+         "truth_alignment": "exact attempt_id lookup; no interpolation or GT calibration",
+         "truth_file": _source_record(truth_path), "events_file": _source_record(events_path),
++        "event_context_file": _source_record(event_context_path),
++        "events_csv_schema": list(EVENT_CSV_FIELDS),
++        "event_clock_policy": "explicit PC origin paired with replay timestamp_origin_us and boot_id; no inferred alignment",
++        "event_uncertainty_policy": "aligned_time_uncert_ms = time_uncert_ms + alignment_uncert_ms; latency uses nominal endpoints, not uncertainty-corrected estimates",
+         "historical_files": [_source_record(Path(historical_directory) / name) for name in ("frames_complete.csv", "frames_incomplete.csv")] if historical_directory is not None else [],
+         "independent_events_enabled": bool(events), "event_metrics_reason": event_reason,
+         "physical_event_count": len(events), "physically_unrecovered_count": sum(e["end_s"] is None for e in events),
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py
+@@ -40,7 +40,7 @@
+ 
+ 
+ def run_and_write(attempts, config, config_hash, output: Path, metadata: dict, *, config_path: Path,
+-                  historical_directory=None, truth_path=None, events_path=None):
++                  historical_directory=None, truth_path=None, events_path=None, event_context_path=None):
+     here = Path(__file__).resolve().parent
+     output = Path(output)
+     if not attempts:
+@@ -70,7 +70,8 @@
+     }
+     from .evaluate import evaluate_and_write
+     summaries = evaluate_and_write(output, attempts, rows, diagnostics, config, metadata,
+-                                   historical_directory=historical_directory, truth_path=truth_path, events_path=events_path)
++                                   historical_directory=historical_directory, truth_path=truth_path, events_path=events_path,
++                                   event_context_path=event_context_path)
+     verification = []
+     for protection in (here / 'protected_manifest.json', BASELINE / 'preserved_sha256.json'):
+         manifest = json.loads(protection.read_text())
+@@ -98,7 +99,8 @@
+     parser.add_argument('--config', type=Path, default=here / 'config.yaml')
+     parser.add_argument('--output', type=Path, default=FORMAL_RESULTS / 'historical_watchdog_check')
+     parser.add_argument('--truth', type=Path)
+-    parser.add_argument('--events', type=Path)
++    parser.add_argument('--events', type=Path, help='Evaluation-only 11-column events.csv with PC Unix microseconds')
++    parser.add_argument('--event-context', type=Path, help='Explicit PC/device origin, boot, session/round and station addresses')
+     args = parser.parse_args()
+     config, config_hash = load_config(args.config)
+     print('config_sha256=' + config_hash, flush=True)
+@@ -106,7 +108,7 @@
+     attempts, metadata = (load_historical if args.format == 'historical' else load_stage_a)(args.source, config)
+     run_and_write(attempts, config, config_hash, args.output, metadata, config_path=args.config,
+                   historical_directory=args.source if args.format == 'historical' else None,
+-                  truth_path=args.truth, events_path=args.events)
++                  truth_path=args.truth, events_path=args.events, event_context_path=args.event_context)
+ 
+ 
+ if __name__ == '__main__':
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py
+@@ -45,7 +45,8 @@
+ 
+ 
+ def run_session(log_dir: Path, *, output: Path | None = None, config_path: Path = HERE / "config.yaml",
+-                truth_path: Path | None = None, events_path: Path | None = None) -> tuple[Path, list[dict]]:
++                truth_path: Path | None = None, events_path: Path | None = None,
++                event_context_path: Path | None = None) -> tuple[Path, list[dict]]:
+     """共享一次性批次调度，拒收证据不删除 SOLVE。"""
+     log_dir, config_path = Path(log_dir).resolve(), Path(config_path).resolve()
+     if not log_dir.is_dir():
+@@ -104,14 +105,14 @@
+             raw_input_hash=batching["raw_input_digest"], batched_input_hash=batching["batched_input_digest"],
+             input_evidence={"directory": "input_evidence", "sha256": hashes,
+                             "hash_scope": "copied_input_bytes_NOT_board_acceptance"},
+-            events_clock="seconds_relative_to_timestamp_origin_us_no_inferred_host_clock_transform",
++            events_clock="PC_Unix_microseconds_explicit_event_context_required_for_evaluation",
+             firmware_pos_and_usedrefs_used_by_estimator=False,
+         )
+         for warning in warnings:
+             print("WARNING: " + warning, file=sys.stderr, flush=True)
+         # 此接口是唯一回放/评价管线；truth/events 内容在这里仍然完全不可见。
+         summaries = run_and_write(attempts, config, config_hash, output, metadata, config_path=config_path,
+-                                  truth_path=truth_path, events_path=events_path)
++                                  truth_path=truth_path, events_path=events_path, event_context_path=event_context_path)
+         evidence_dir = output / "input_evidence"
+         evidence_dir.mkdir(exist_ok=False)
+         for name in evidence_names:
+@@ -129,14 +130,15 @@
+     """模块 CLI：外部标注可省略；缺事件时评价为 NA，不伪造事件。"""
+     parser = argparse.ArgumentParser(description="Stage A 软件一命令回放；不代表板级验收")
+     parser.add_argument("--log_dir", type=Path, required=True, help="只读采集目录；优先重解码 raw.bin")
+-    parser.add_argument("--events", type=Path, help="评价专用独立事件 CSV，秒数相对 timestamp_origin_us")
++    parser.add_argument("--events", type=Path, help="评价专用标准11列 events.csv；时间为 PC Unix 微秒")
++    parser.add_argument("--event-context", type=Path, help="显式 PC/设备时钟原点、boot、session/round 与基站地址 JSON")
+     parser.add_argument("--gt", type=Path, help="评价专用精确 attempt_id 对齐的 JSON 或 CSV")
+     parser.add_argument("--output", type=Path, help="新结果目录；默认新工作区 05_results_and_figures/02_gen4_mst_ablation_outputs/01_formal_results 下唯一 UTC 目录")
+     parser.add_argument("--config", type=Path, default=HERE / "config.yaml", help="只读配置路径")
+     args = parser.parse_args(argv)
+     try:
+         output, summaries = run_session(args.log_dir, output=args.output, config_path=args.config,
+-                                        truth_path=args.gt, events_path=args.events)
++                                        truth_path=args.gt, events_path=args.events, event_context_path=args.event_context)
+     except (OSError, ValueError, RuntimeError) as exc:
+         parser.exit(2, f"Stage A replay error: {exc}\n")
+     print(json.dumps({"output": str(output), "metric_rows": len(summaries),
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py
+@@ -1,3 +1,4 @@
++"""确定性合成基准不构成物理校准或硬件验收。"""
+ from __future__ import annotations
+ 
+ import argparse
+@@ -9,6 +10,7 @@
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+ from v1_hierarchical.evaluate import evaluate_and_write
++from v1_hierarchical.event_csv import write_events
+ from v1_hierarchical.model import input_digest, load_config
+ from v1_hierarchical.replay import run_replay, write_csv
+ from v1_hierarchical.tests.test_hierarchical import sample
+@@ -16,6 +18,7 @@
+ 
+ 
+ def main():
++    """读取冻结配置并生成新目录产物，固定种子与模拟对齐声明保证可复核。"""
+     parser = argparse.ArgumentParser()
+     parser.add_argument('--output', type=Path, default=FORMAL_RESULTS / 'synthetic_verified')
+     args = parser.parse_args()
+@@ -29,9 +32,28 @@
+     write_csv(args.output / 'replay_frames.csv', rows)
+     write_csv(args.output / 'health_diagnostics.csv', diagnostics)
+     write_csv(args.output / 'truth.csv', [dict(attempt_id=a.attempt_id, x_m=-5.2, y_m=3.2) for a in attempts])
+-    write_csv(args.output / 'events.csv', [dict(anchor_id='BS2', event_type='bias', start_s=40, end_s=130, independent_truth=1)])
+-    metadata = dict(evidence='DETERMINISTIC_SYNTHETIC_ONLY_NOT_PHYSICAL_EXPERIMENT', schedule_scope='complete_constructed_schedule', actual_planned_schedule_completeness='complete_in_simulation_only', config_hash=config_hash, input_hash=input_digest(attempts), random_seed=2208, noise_sigma_m=0.04, algorithm_sigma0_m=config['measurement']['sigma0_m'], trajectory='static', positive_bias_increment_m_per_frame=0.15, maximum_bias_m=7.5, bias_anchor='BS2', start_s=40, end_s=130, independent_events_available=True)
+-    summaries = evaluate_and_write(args.output, attempts, rows, diagnostics, config, metadata, truth_path=args.output / 'truth.csv', events_path=args.output / 'events.csv')
++    # 时间和地址完全由模拟声明，不从设备推断映射，更不代表已做 PC/设备物理校准。
++    pc_origin = 1700000000000000
++    context = {
++        'session_id': 'synthetic_benchmark', 'round_id': 'R1', 'timestamp_origin_pc_us': pc_origin,
++        'timestamp_origin_us': 0, 'boot_id': 1,
++        'anchor_addresses': {'BS1': '0x02', 'BS2': '0x03', 'BS3': '0x04', 'BS4': '0x05'},
++        'alignment_source': 'deterministic_synthetic_fixture_not_physical_calibration',
++        'alignment_uncert_ms': 0,
++    }
++    context_path = args.output / 'event_context.json'
++    context_path.write_text(json.dumps(context, indent=2) + '\n', encoding='utf-8')
++    write_events(args.output / 'events.csv', [{
++        'event_id': 1, 'session_id': context['session_id'], 'round_id': context['round_id'],
++        'event_type': 'BIAS', 'target_bs_idx': 2, 'target_bs_addr': context['anchor_addresses']['BS2'],
++        'start_ts_pc_us': pc_origin + 40_000_000, 'end_ts_pc_us': pc_origin + 130_000_000,
++        'confirm_source': 'SYNTHETIC', 'time_uncert_ms': 0,
++        'notes': 'Deterministic synthetic bias only; not physical calibration or hardware acceptance.',
++    }])
++    metadata = dict(evidence='DETERMINISTIC_SYNTHETIC_ONLY_NOT_PHYSICAL_EXPERIMENT', schedule_scope='complete_constructed_schedule', actual_planned_schedule_completeness='complete_in_simulation_only', config_hash=config_hash, input_hash=input_digest(attempts), random_seed=2208, noise_sigma_m=0.04, algorithm_sigma0_m=config['measurement']['sigma0_m'], trajectory='static', positive_bias_increment_m_per_frame=0.15, maximum_bias_m=7.5, bias_anchor='BS2', start_s=40, end_s=130, independent_events_available=True, boot_id=1, timestamp_origin_us=0)
++    summaries = evaluate_and_write(args.output, attempts, rows, diagnostics, config, metadata,
++                                   truth_path=args.output / 'truth.csv', events_path=args.output / 'events.csv',
++                                   event_context_path=context_path)
+     (args.output / 'config.yaml').write_bytes((ROOT / 'config.yaml').read_bytes())
+     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(args.output.iterdir()) if p.is_file()}
+     (args.output / 'artifact_sha256.json').write_text(json.dumps(hashes, indent=2) + '\n')
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py
+@@ -7,6 +7,7 @@
+ 
+ import copy
+ import csv
++from decimal import Decimal
+ import json
+ import math
+ from pathlib import Path
+@@ -15,6 +16,7 @@
+ from unittest.mock import patch
+ 
+ from v1_hierarchical import evaluate
++from v1_hierarchical.event_csv import write_events
+ from v1_hierarchical.model import Attempt
+ 
+ 
+@@ -25,6 +27,16 @@
+         self.temporary = tempfile.TemporaryDirectory()
+         self.addCleanup(self.temporary.cleanup)
+         self.root = Path(self.temporary.name)
++        # PC/设备时钟及地址仅为明确声明的模拟夹具，不表示物理校准。
++        self.event_context = {
++            "session_id": "test", "round_id": "R1",
++            "timestamp_origin_pc_us": 1700000000000000, "timestamp_origin_us": 0, "boot_id": 1,
++            "anchor_addresses": {"BS1": "0x02", "BS2": "0x03"},
++            "alignment_source": "synthetic_fixture", "alignment_uncert_ms": 0,
++        }
++        self.event_context_path = self.root / "event_context.json"
++        self.event_context_path.write_text(json.dumps(self.event_context), encoding="utf-8")
++        self.event_file_count = 0
+         self.config = {
+             "anchors": {"BS1": {}, "BS2": {}},
+             "measurement": {"sigma0_m": 0.2},
+@@ -65,10 +77,34 @@
+                              [{"attempt_id": a.attempt_id, "x_m": 0, "y_m": 0} for a in attempts])
+ 
+     def events(self, rows):
+-        return self.csv_file("events.csv", ["anchor_id", "event_type", "start_s", "end_s", "independent_truth"], rows)
++        """内部场景仍用秒表达，落盘必须经标准写入器生成 exact11 PC 微秒事件。"""
++        origin = self.event_context["timestamp_origin_pc_us"]
++
++        def pc_timestamp(seconds):
++            # 十进制换算后再加大整数原点，避免浮点 PC 时间损失微秒精度。
++            return origin + int(Decimal(str(seconds)) * 1_000_000)
++
++        events = [{
++            "event_id": index, "session_id": "test", "round_id": "R1",
++            "event_type": row["event_type"].upper(), "target_bs_idx": row["anchor_id"][2:],
++            "target_bs_addr": self.event_context["anchor_addresses"][row["anchor_id"]],
++            "start_ts_pc_us": pc_timestamp(row["start_s"]),
++            "end_ts_pc_us": pc_timestamp(row["end_s"]) if row["end_s"] != "" else "",
++            "confirm_source": "MANUAL_BTN" if row["independent_truth"] == 1 else "UNVERIFIED",
++            "time_uncert_ms": 0, "notes": "synthetic test fixture; not physical calibration",
++        } for index, row in enumerate(rows, 1)]
++        # write_events 为独占创建；同一测试的多个 subTest 不复用或覆盖事件文件。
++        self.event_file_count += 1
++        path = self.root / f"events_{self.event_file_count}.csv"
++        write_events(path, events)
++        return path
+ 
+     def evaluate(self, attempts, rows, diagnostics=None, *, draw=False, **kwargs):
+-        args = (self.root / "out", attempts, rows, diagnostics or [], self.config, {"input_hash": "input"})
++        args = (self.root / "out", attempts, rows, diagnostics or [], self.config,
++                {"input_hash": "input", "boot_id": 1, "timestamp_origin_us": 0})
++        # 无标注场景仍不传上下文；允许测试显式传 None 检验缺对齐信息的拒绝行为。
++        if kwargs.get("events_path") is not None:
++            kwargs.setdefault("event_context_path", self.event_context_path)
+         if draw:
+             return evaluate.evaluate_and_write(*args, **kwargs)
+         with patch.object(evaluate, "_write_timeline"):
+--- a/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py
+@@ -16,6 +16,7 @@
+ 
+ from v1_hierarchical.adapters import batch_stage_a_causally, load_stage_a
+ from v1_hierarchical.engine import RangeEngine
++from v1_hierarchical.event_csv import FIELDS as EVENT_CSV_FIELDS, read_events, write_events
+ from v1_hierarchical.evaluate import ROW_FIELDS, _truth, _write_timeline
+ from v1_hierarchical.model import Attempt, METHODS, Measurement, input_digest, load_config
+ from v1_hierarchical.run_session import CAPTURE_TOOL, HERE, _output_path
+@@ -73,6 +74,29 @@
+     write_csv(directory / "meas.csv", MEAS_COLUMNS, measurements)
+     write_csv(directory / "solve.csv", SOLVE_COLUMNS, solves)
+     return measurements, solves
++
++
++@pytest.fixture
++def event_files(tmp_path):
++    """生成 exact11 标注和 exact8 对齐声明；只模拟 csv_session 的单 boot 时钟。"""
++    events, context_path = tmp_path / "events.csv", tmp_path / "event_context.json"
++    pc_origin = 1700000000000000
++    context = {
++        "session_id": "test", "round_id": "R1", "timestamp_origin_pc_us": pc_origin,
++        "timestamp_origin_us": 1_000_000, "boot_id": 7,
++        "anchor_addresses": {"BS1": "0x02", "BS2": "0x03", "BS3": "0x04", "BS4": "0x05"},
++        "alignment_source": "synthetic_fixture", "alignment_uncert_ms": 0,
++    }
++    # 地址与 PC 原点均为显式模拟值，不从固件或算法推断，不声称物理校准。
++    context_path.write_text(json.dumps(context), encoding="utf-8")
++    write_events(events, [{
++        "event_id": "00023", "session_id": "test", "round_id": "R1", "event_type": "BIAS",
++        "target_bs_idx": 1, "target_bs_addr": context["anchor_addresses"]["BS1"],
++        "start_ts_pc_us": pc_origin + 300_000, "end_ts_pc_us": pc_origin + 800_000,
++        "confirm_source": "MANUAL_BTN", "time_uncert_ms": 0,
++        "notes": '模拟标注，保留 "引号", comma\n第二行；不代表物理校准',
++    }])
++    return events, context_path
+ 
+ 
+ @pytest.fixture(scope="module")
+@@ -298,21 +322,35 @@
+     assert {str(p.relative_to(output)): p.read_bytes() for p in output.rglob("*") if p.is_file()} == files
+ 
+ 
+-def test_json_gt_and_events_cannot_change_algorithm_rows(tmp_path, config):
++def test_json_gt_and_events_cannot_change_algorithm_rows(tmp_path, config, event_files):
+     log = tmp_path / "log"
+     csv_session(log, config)
+-    gt, events = tmp_path / "truth.json", tmp_path / "events.csv"
+-    write_csv(events, ["anchor_id", "event_type", "start_s", "end_s", "independent_truth"],
+-              [dict(anchor_id="BS1", event_type="bias", start_s=0.3, end_s=0.8, independent_truth=1)])
++    gt = tmp_path / "truth.json"
++    events, context = event_files
+     outputs = [tmp_path / "out_a", tmp_path / "out_b"]
+     for index, output in enumerate(outputs):
+         gt.write_text(json.dumps({"samples": [{"attempt_id": f"7:{i}", "x_m": -5.0 + index * 100, "y_m": 3.0}
+                                              for i in range(1, 11)]}))
+-        assert_cli_success(cli(log, output, "--gt", gt, *( ("--events", events) if index == 0 else () )))
++        # 仅有事件标注的那次运行显式给上下文；另一运行维持完全无事件输入。
++        event_args = ("--events", events, "--event-context", context) if index == 0 else ()
++        assert_cli_success(cli(log, output, "--gt", gt, *event_args))
+     a, b = (json.loads((out / "metadata.json").read_text()) for out in outputs)
+     assert a["input_hash"] == b["input_hash"]
+     assert a["evaluation"]["truth_file"]["sha256"] != b["evaluation"]["truth_file"]["sha256"]
+     assert a["evaluation"]["independent_events_enabled"] and not b["evaluation"]["independent_events_enabled"]
++    for key, source in (("events_file", events), ("event_context_file", context)):
++        assert a["evaluation"][key]["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
++    original_event = read_events(events)[0]
++    assert list(original_event) == list(EVENT_CSV_FIELDS)
++    evaluated_events = [r for r in read_csv(outputs[0] / "event_metrics.csv") if r["record_type"] == "event"]
++    assert len(evaluated_events) == len(METHODS)
++    for event in evaluated_events:
++        # 标识符前导零、多行自由备注、原始 PC 微秒必须原样保留，不能被数值化或丢弃。
++        for key in EVENT_CSV_FIELDS:
++            if key != "event_type":  # 评价内部只将类型规范为小写。
++                assert event[key] == original_event[key]
++        assert event["event_type"] == "bias"
++        assert float(event["start_s"]) == 0.3 and float(event["end_s"]) == 0.8
+     for filename in ("replay_frames.csv", "health_diagnostics.csv"):
+         assert (outputs[0] / filename).read_bytes() == (outputs[1] / filename).read_bytes()
+     assert (outputs[0] / "scored_frames.csv").read_bytes() != (outputs[1] / "scored_frames.csv").read_bytes()
+@@ -320,6 +358,27 @@
+     for row in read_csv(outputs[0] / "replay_frames.csv"):
+         scored = next(r for r in read_csv(outputs[0] / "scored_frames.csv") if (r["method"], r["attempt_id"]) == (row["method"], row["attempt_id"]))
+         assert all(scored[key] == row[key] for key in ROW_FIELDS if key.startswith("watchdog_"))
++
++
++@pytest.mark.parametrize("invalid_context", ["missing", "boot_id", "timestamp_origin_us"])
++def test_invalid_event_context_cli_fails_after_replay(tmp_path, config, event_files, invalid_context):
++    """缺少对齐、跨 boot 或错设备原点均拒绝，但读取标注必须晚于完整回放。"""
++    log, output = tmp_path / "log", tmp_path / "out"
++    csv_session(log, config)
++    events, context = event_files
++    args = ["--events", events]
++    if invalid_context != "missing":
++        payload = json.loads(context.read_text(encoding="utf-8"))
++        payload[invalid_context] += 1
++        context.write_text(json.dumps(payload), encoding="utf-8")
++        args.extend(("--event-context", context))
++    completed = cli(log, output, *args)
++    assert completed.returncode != 0
++    expected = "require --event-context" if invalid_context == "missing" else "clock origin/boot does not match"
++    assert expected in completed.stderr
++    assert len(read_csv(output / "replay_frames.csv")) == 50
++    assert (output / "health_diagnostics.csv").is_file()
++    assert not (output / "metrics.csv").exists()
+ 
+ 
+ def test_invalid_json_cli_fails_after_replay(tmp_path, config):
+--- a/04_data_and_schemas/01_schemas_and_protocols/README.md
++++ b/04_data_and_schemas/01_schemas_and_protocols/README.md
+@@ -9,4 +9,69 @@
+ 核心入口：
+ - 本目录是数据/证据容器，无可执行入口。
+ 
+-原件字节按根SHA256清单核验；生成的README不写入冻结包或固件内部。
++原件字节按迁移时根SHA256清单核验；生成的README不写入冻结包或固件内部。以下活动接口的后续变更不回写迁移快照。
++
++## ACTIVE：events.csv v1（11列）
++
++唯一读写实现：`../../03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py`。
++模板及用户原样示例：`05_events_v1/events.template.csv`、`05_events_v1/events.example.csv`。
++
++```csv
++event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes
++1,exp2_p3_e2_20261210,R1,OCCLUSION,1,0x02,1733820120000000,1733820240000000,MANUAL_BTN,200.0,BS1挡板到位_距基站0.3m_其余链路净空
++```
++
++示例仅说明格式，不构成实测证据；session名称不用于推导或修正时间戳。
++
++| 字段 | 接口约定 |
++| --- | --- |
++| event_id | 正整数；在 `(session_id, round_id)` 内数值唯一；保留原始文本，不按行号重编号 |
++| session_id / round_id | 非空文本，不允许控制字符及首尾空白；不得从目录名猜测 |
++| event_type | 大写 `OCCLUSION`、`BIAS`、`DROPOUT`；其他类型明确报错 |
++| target_bs_idx | 一基编号：`1=BS1`，范围1–255；EXL1设备 `bs_idx` 是零基，不能直接复制 |
++| target_bs_addr | 非零16位地址，`0x` 加2–4位十六进制字符；与索引的关系必须显式提供，不能假设 `addr=idx+1` |
++| start_ts_pc_us | PC UTC Unix epoch微秒，正整数；不使用浮点epoch、科学计数法或本地时区 |
++| end_ts_pc_us | 同上，且不早于开始；允许空值，表示结束未确认，不推断结束时刻；区间 `[start,end)` |
++| confirm_source | 非空来源声明；评价认可 `MANUAL_BTN`、`VIDEO_REVIEW`、`EXTERNAL_TRIGGER`，并不自动证明物理真实性；`SYNTHETIC` 仅限明确标记确定性合成的回放 |
++| time_uncert_ms | 有限非负毫秒，接口上限 `1e12`；必须显式填写，未知不能伪填0或照抄示例200 |
++| notes | 自由文本；中文、逗号、引号、换行经标准CSV quoting保留 |
++
++- 表头顺序及列数必须完全一致；不自动接受旧五列或P03操作点格式。UTF-8写入，无BOM、LF行尾；读取兼容UTF-8 BOM与CRLF，使用Python `csv` strict方言而非额外的RFC词法检查；未引用字段内的裸引号按字面保留，写回时规范引用，未闭合引用字段拒绝。
++- event_id及PC时间上限为 `2^63-1`。先做整数差，再转相对秒，避免丢失微秒精度。
++- 同session/round内索引与地址必须一一对应；未知、冲突、倒置区间、损坏列宽均拒绝，不修复或删行。
++- `read_events(path)` 返回字符串字典列表；`write_events(path, rows)` 校验全部行后独占创建，拒绝覆盖。数值字段可由调用方传整数/有限数值，但空结束时间必须传 `""`。
++- 任一确认来源未获认可，整份事件评价为NA，而非过滤该行后算分。没有事件亦为NA；GT和事件始终仅进入最终评价。
++
++### 显式 PC／设备时钟对齐
++
++`events.csv` 的PC时间不是EXL1设备采样时间。`--events` 提供非空标准事件表时，必须同时提供 `--event-context`；仅运行 `events.py check` 只验证格式，输出 `clock_alignment=NOT_CHECKED`。
++
++上下文模板：`05_events_v1/event_context.template.json`。其中空字符串/null故意不能直接运行，必须用独立测量证据填写：
++
++| 上下文字段 | 要求 |
++| --- | --- |
++| session_id / round_id | 明确对应事件范围 |
++| timestamp_origin_us / boot_id | 与回放metadata中的设备时钟原点、boot完全一致；重启后的时钟不能拼接猜测 |
++| timestamp_origin_pc_us | **设备原点时刻所对应的PC Unix微秒**，不是第一条事件时刻，也不是串口到达时间的默认替代 |
++| anchor_addresses | 全部配置站点到实物地址的JSON对象，如 `BS1`→经核实的十六进制地址；无缺站、额外站或地址重复 |
++| alignment_source | 非空校准来源/证据引用；字符串声明不是软件自动完成的物理校准 |
++| alignment_uncert_ms | 独立对齐不确定度，非负毫秒；必须显式填写 |
++
++单轮可用一个exact8对象；同一session多轮用exact8对象数组，每轮明确列出，禁止缺轮或重复scope。不同session须分别回放。不要丢弃其他轮次的事件再把它们算作正常区间。
++
++仅在最终评价中转换 `relative_s=(timestamp_pc_us-timestamp_origin_pc_us)/1e6`。这是声明的定偏移模型，不估计时钟漂移，不用事件/GT反推校准；历史数据没有独立时钟对应关系时，不支持强行计算物理事件延迟。当前检查只验证地址声明与配置/事件的一致性，不认证真实硬件地址或采集完整性。
++
++`event_metrics.csv` 是派生结果，不是11列输入：它保留原始事件字段（类型在内部变为小写）、相对秒及 `aligned_time_uncert_ms=time_uncert_ms+alignment_uncert_ms`。延迟统计使用名义端点，不自动扣减不确定度，也不代表误差界。正常暴露率以事件清单完整为前提，软件不能自行证明清单完整。
++
++### 旧 P03 操作点的显式转换
++
++两套Qt继续原样记录操作点，但文件名为 `p03_events.csv`；原有 `event_log.csv` 不是此转换器的输入。Gen3入口 `events.py convert-p03` 只接受明确的8列或带确认字段的11列P03表，输出标准区间；历史 `events.csv` 可作为显式输入，绝不就地改写。
++
++- 按session、round、站点配对BLOCK_ON/OFF，忽略已知采集/轮次生命周期点；未知操作、孤立OFF、重复ON、跨轮未闭合、倒退时钟均报错。
++- UTC ISO毫秒转换为整数Unix微秒；wall与mono从首点起的时间增量之差须在1ms量化容差内。超差（包括向前调钟或两次读时钟间被长时间挂起）保守拒绝，须独立复核，不修补。这不提高原始时钟精度、不校准PC与设备时钟。
++- 未记录OFF时保留空end，不以ROUND_END、退出或文件尾补齐。
++- 必须显式传站址映射和确认来源。旧记录无不确定度/为UNKNOWN时必须传 `--time-uncert-ms`；有值时取ON/OFF及显式值的最大值，不降低已有不确定度；旧确认语义不合格时拒绝。
++- 区间event_id按ON顺序分配正整数，原始ON/OFF事件ID保存在notes；不声称原日志已含标准区间ID。
++- 此转换不等同于完整E2实验验收；原E2检查器仍独立检查轮次序列与测量记录。
++
++命令示例见Gen3与Gen4目录README。冻结历史CSV、固件、既有结果及迁移证据均不改写。
+--- /dev/null
++++ b/03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/events.py
+@@ -0,0 +1,10 @@
++from pathlib import Path
++import sys
++
++WORKSPACE = Path(__file__).resolve().parents[3]
++sys.path.insert(0, str(WORKSPACE / '03_algo_python' / '04_gen4_v1_hierarchical_mst'))
++
++from v1_hierarchical.event_csv import main
++
++if __name__ == '__main__':
++    raise SystemExit(main())
+--- /dev/null
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py
+@@ -0,0 +1,319 @@
++from __future__ import annotations
++
++import argparse
++import csv
++from datetime import datetime, timezone
++from decimal import Decimal, InvalidOperation
++import json
++from pathlib import Path
++import re
++
++FIELDS = (
++    'event_id', 'session_id', 'round_id', 'event_type', 'target_bs_idx',
++    'target_bs_addr', 'start_ts_pc_us', 'end_ts_pc_us', 'confirm_source',
++    'time_uncert_ms', 'notes',
++)
++EVENT_TYPES = {'OCCLUSION', 'BIAS', 'DROPOUT'}
++INDEPENDENT_SOURCES = {'MANUAL_BTN', 'VIDEO_REVIEW', 'EXTERNAL_TRIGGER'}
++
++
++def integer(value, field, minimum=0, maximum=2**63 - 1):
++    text = str(value)
++    if not re.fullmatch(r'[0-9]+', text) or not minimum <= int(text) <= maximum:
++        raise ValueError(f'{field} requires an integer in [{minimum}, {maximum}]')
++    return int(text)
++
++
++def nonnegative(value, field):
++    try:
++        number = Decimal(str(value))
++    except InvalidOperation as exc:
++        raise ValueError(f'{field} requires finite nonnegative milliseconds') from exc
++    if not number.is_finite() or number < 0 or number > Decimal('1e12'):
++        raise ValueError(f'{field} requires finite nonnegative milliseconds')
++    return number
++
++
++def address(value):
++    if not isinstance(value, str) or not re.fullmatch(r'0x[0-9A-Fa-f]{2,4}', value) or not 1 <= int(value, 16) <= 65535:
++        raise ValueError('target_bs_addr requires a nonzero 16-bit hex address, e.g. 0x02')
++    return int(value, 16)
++
++
++def validate_rows(rows):
++    identities, mappings, reverse = set(), {}, {}
++    result = []
++    for row in rows:
++        if set(row) != set(FIELDS) or any(not isinstance(row[field], str) for field in FIELDS):
++            raise ValueError('events.csv requires exactly the 11 standard fields and complete rows')
++        for field in FIELDS[:-1]:
++            if row[field] != row[field].strip():
++                raise ValueError(f'{field} cannot contain surrounding whitespace')
++        integer(row['event_id'], 'event_id', minimum=1)
++        for field in ('session_id', 'round_id', 'confirm_source'):
++            if not row[field] or any(ord(c) < 32 for c in row[field]):
++                raise ValueError(f'{field} must be nonempty text without control characters')
++        if row['event_type'] not in EVENT_TYPES:
++            raise ValueError('event_type must be OCCLUSION, BIAS or DROPOUT')
++        idx = integer(row['target_bs_idx'], 'target_bs_idx', minimum=1, maximum=255)
++        addr = address(row['target_bs_addr'])
++        start = integer(row['start_ts_pc_us'], 'start_ts_pc_us', minimum=1)
++        end = integer(row['end_ts_pc_us'], 'end_ts_pc_us', minimum=1) if row['end_ts_pc_us'] else None
++        if end is not None and end < start:
++            raise ValueError('end_ts_pc_us precedes start_ts_pc_us')
++        nonnegative(row['time_uncert_ms'], 'time_uncert_ms')
++        key = (row['session_id'], row['round_id'], int(row['event_id']))
++        if key in identities:
++            raise ValueError('Duplicate event identity: ' + repr(key))
++        identities.add(key)
++        scope = (row['session_id'], row['round_id'])
++        if mappings.setdefault((*scope, idx), addr) != addr or reverse.setdefault((*scope, addr), idx) != idx:
++            raise ValueError('Conflicting target_bs_idx/target_bs_addr mapping')
++        result.append(dict(row))
++    return result
++
++
++def read_events(path):
++    with Path(path).open(newline='', encoding='utf-8-sig') as stream:
++        try:
++            reader = csv.DictReader(stream, strict=True)
++            if reader.fieldnames != list(FIELDS):
++                raise ValueError('events.csv header must be exactly: ' + ','.join(FIELDS))
++            return validate_rows(list(reader))
++        except csv.Error as exc:
++            raise ValueError('Malformed events.csv quoting') from exc
++
++
++def write_events(path, rows):
++    numeric_fields = {'event_id', 'target_bs_idx', 'start_ts_pc_us', 'end_ts_pc_us', 'time_uncert_ms'}
++    rows = validate_rows([
++        {key: str(value) if key in numeric_fields and isinstance(value, (int, float, Decimal))
++         and not isinstance(value, bool) else value for key, value in row.items()}
++        for row in rows
++    ])
++    with Path(path).open('x', newline='', encoding='utf-8') as stream:
++        writer = csv.DictWriter(stream, fieldnames=FIELDS, lineterminator='\n')
++        writer.writeheader()
++        writer.writerows(rows)
++
++
++def read_json(path):
++    def unique(pairs):
++        result = {}
++        for key, value in pairs:
++            if key in result:
++                raise ValueError('Duplicate event-context key: ' + key)
++            result[key] = value
++        return result
++    return json.loads(Path(path).read_text(encoding='utf-8-sig'), object_pairs_hook=unique)
++
++
++def align_events(rows, context_path, metadata, anchors):
++    if context_path is None:
++        raise ValueError('PC event timestamps require --event-context; device-to-PC clock alignment is never inferred')
++    rows = validate_rows(rows)
++    payload = read_json(context_path)
++    contexts = payload if isinstance(payload, list) else [payload]
++    fields = {'session_id', 'round_id', 'timestamp_origin_pc_us', 'timestamp_origin_us', 'boot_id',
++              'anchor_addresses', 'alignment_source', 'alignment_uncert_ms'}
++    if not contexts:
++        raise ValueError('event-context requires at least one explicit session/round context')
++    mappings = {}
++    for context in contexts:
++        if not isinstance(context, dict) or set(context) != fields:
++            raise ValueError('event-context requires exactly: ' + ','.join(sorted(fields)))
++        for key in ('session_id', 'round_id', 'alignment_source'):
++            if (not isinstance(context[key], str) or not context[key].strip()
++                    or context[key] != context[key].strip() or any(ord(c) < 32 for c in context[key])):
++                raise ValueError('Invalid event-context ' + key)
++        pc_origin = integer(context['timestamp_origin_pc_us'], 'timestamp_origin_pc_us', minimum=1)
++        origin = integer(context['timestamp_origin_us'], 'timestamp_origin_us')
++        boot = integer(context['boot_id'], 'boot_id', minimum=1, maximum=2**32 - 1)
++        if origin != metadata.get('timestamp_origin_us') or boot != metadata.get('boot_id'):
++            raise ValueError('event-context clock origin/boot does not match replay metadata')
++        clock_uncert = nonnegative(context['alignment_uncert_ms'], 'alignment_uncert_ms')
++        addresses = context['anchor_addresses']
++        if not isinstance(addresses, dict) or set(addresses) != set(anchors):
++            raise ValueError('event-context anchor_addresses must match configured anchors')
++        parsed_addresses = {anchor: address(value) for anchor, value in addresses.items()}
++        if len(set(parsed_addresses.values())) != len(parsed_addresses):
++            raise ValueError('event-context anchor addresses must be unique')
++        scope = (context['session_id'], context['round_id'])
++        if scope in mappings:
++            raise ValueError('Duplicate event-context session/round')
++        mappings[scope] = (pc_origin, clock_uncert, parsed_addresses)
++    if len({row['session_id'] for row in rows}) > 1:
++        raise ValueError('Mixed event sessions require separately aligned replays')
++    events = []
++    for row in rows:
++        scope = (row['session_id'], row['round_id'])
++        if scope not in mappings:
++            raise ValueError('Event session_id/round_id differs from event-context; provide every round explicitly')
++        pc_origin, clock_uncert, parsed_addresses = mappings[scope]
++        anchor = 'BS' + str(int(row['target_bs_idx']))
++        if anchor not in parsed_addresses or address(row['target_bs_addr']) != parsed_addresses[anchor]:
++            raise ValueError('Unknown or mismatched event target index/address')
++        event = dict(row)
++        event.update(anchor_id=anchor, event_type=row['event_type'].lower(),
++                     start_s=(int(row['start_ts_pc_us']) - pc_origin) / 1e6,
++                     end_s=(int(row['end_ts_pc_us']) - pc_origin) / 1e6 if row['end_ts_pc_us'] else None,
++                     aligned_time_uncert_ms=float(nonnegative(row['time_uncert_ms'], 'time_uncert_ms') + clock_uncert))
++        events.append(event)
++    synthetic = metadata.get('evidence', '').startswith('DETERMINISTIC_SYNTHETIC')
++    trusted = INDEPENDENT_SOURCES | ({'SYNTHETIC'} if synthetic else set())
++    if any(row['confirm_source'] not in trusted for row in rows):
++        return [], 'Event metrics disabled: independent confirm_source required for EVERY row; SYNTHETIC requires synthetic replay evidence.'
++    return events, ''
++
++
++P03_FIELDS = (
++    'session_id', 'round_id', 'event_id', 't_mono_ns', 't_wall_iso',
++    'event', 'target_anchor', 'elapsed_s',
++)
++P03_CONFIRMATION_FIELDS = ('operator_confirmed', 'event_time_semantics', 'event_uncertainty_s')
++P03_LIFECYCLE = {
++    'ACQUISITION_START', 'ACQUISITION_END', 'ACQUISITION_END_ON_EXIT',
++    'ROUND_START', 'ROUND_END', 'ROUND_END_INCOMPLETE',
++}
++
++
++def convert_p03(path, *, anchor_addresses, confirm_source, time_uncert_ms=None, notes=''):
++    if not isinstance(anchor_addresses, dict) or not anchor_addresses:
++        raise ValueError('Explicit nonempty P03 anchor address map required')
++    mapped = {}
++    for anchor, value in anchor_addresses.items():
++        if not isinstance(anchor, str) or not re.fullmatch(r'BS[1-9][0-9]*', anchor):
++            raise ValueError('P03 anchor map keys must be one-based BS labels')
++        integer(anchor[2:], 'target_bs_idx', minimum=1, maximum=255)
++        mapped[anchor] = address(value)
++    if len(set(mapped.values())) != len(mapped):
++        raise ValueError('P03 anchor addresses must be unique')
++    if confirm_source not in INDEPENDENT_SOURCES:
++        raise ValueError('P03 conversion requires an explicit independent confirm_source')
++    supplied_uncert = nonnegative(time_uncert_ms, 'time_uncert_ms') if time_uncert_ms is not None else None
++    with Path(path).open(newline='', encoding='utf-8-sig') as stream:
++        try:
++            reader = csv.DictReader(stream, strict=True)
++            fields = reader.fieldnames
++            if fields not in (list(P03_FIELDS), list(P03_FIELDS + P03_CONFIRMATION_FIELDS)):
++                raise ValueError('convert-p03 accepts only the explicit P03 8/11-column operation schema')
++            points = list(reader)
++        except csv.Error as exc:
++            raise ValueError('Malformed P03 CSV quoting') from exc
++    if not points:
++        raise ValueError('P03 log has no operation points')
++    sessions, identities, closed_scopes = set(), set(), set()
++    previous_mono = previous_wall = origin_mono = origin_wall = None
++    previous_scope = None
++    pending, converted = {}, []
++    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
++    for row in points:
++        if set(row) != set(fields) or any(not isinstance(value, str) for value in row.values()):
++            raise ValueError('Malformed P03 CSV width')
++        session, round_id = row['session_id'], row['round_id']
++        if not session or not round_id or not re.fullmatch(r'E2E[0-9]+', row['event_id']):
++            raise ValueError('Missing or malformed P03 event identity')
++        sessions.add(session)
++        identity = (session, row['event_id'])
++        if len(sessions) != 1 or identity in identities:
++            raise ValueError('Mixed P03 sessions or duplicate operation event ID')
++        identities.add(identity)
++        mono = integer(row['t_mono_ns'], 't_mono_ns')
++        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z', row['t_wall_iso']):
++            raise ValueError('P03 wall time requires UTC ISO milliseconds')
++        stamp = datetime.fromisoformat(row['t_wall_iso'].replace('Z', '+00:00')) - epoch
++        wall = (stamp.days * 86400 + stamp.seconds) * 1_000_000 + stamp.microseconds
++        if previous_mono is not None and (mono < previous_mono or wall < previous_wall):
++            raise ValueError('P03 clock regression; conversion never repairs clock jumps')
++        if origin_mono is None:
++            origin_mono, origin_wall = mono, wall
++        # 两端毫秒量化最多相差1ms；更大偏差不能当作物理遮挡时长。
++        if abs((wall - origin_wall) * 1000 - (mono - origin_mono)) > 1_000_000:
++            raise ValueError('P03 wall/monotonic disagreement exceeds 1ms resolution; review clock jumps or delayed clock reads')
++        elapsed = nonnegative(row['elapsed_s'], 'elapsed_s')
++        if abs(elapsed - Decimal(mono - origin_mono) / Decimal(1_000_000_000)) > Decimal('0.000002'):
++            raise ValueError('P03 elapsed_s does not match monotonic time')
++        previous_mono, previous_wall = mono, wall
++        scope = (session, round_id)
++        if previous_scope is not None and scope != previous_scope:
++            if pending or scope in closed_scopes:
++                raise ValueError('P03 round changed with unclosed blocking or revisited an earlier round')
++            closed_scopes.add(previous_scope)
++        previous_scope = scope
++        if 'operator_confirmed' in row:
++            if row['operator_confirmed'] != 'true' or row['event_time_semantics'] != 'operator_confirmation_after_physical_action':
++                raise ValueError('P03 operation lacks operator confirmation semantics')
++        operation, anchor = row['event'], row['target_anchor']
++        if operation in P03_LIFECYCLE:
++            if anchor:
++                raise ValueError('P03 lifecycle event cannot target an anchor')
++            continue
++        if operation not in {'BLOCK_ON', 'BLOCK_OFF'}:
++            raise ValueError('Unknown P03 operation: ' + operation)
++        if anchor not in mapped:
++            raise ValueError('P03 target missing from explicit anchor address map: ' + anchor)
++        recorded = row.get('event_uncertainty_s')
++        if recorded not in (None, '', 'UNKNOWN'):
++            uncert = nonnegative(recorded, 'event_uncertainty_s') * 1000
++            if supplied_uncert is not None:
++                uncert = max(uncert, supplied_uncert)
++        elif supplied_uncert is not None:
++            uncert = supplied_uncert
++        else:
++            raise ValueError('Unknown P03 uncertainty requires explicit --time-uncert-ms')
++        if operation == 'BLOCK_ON':
++            if anchor in pending:
++                raise ValueError('Duplicate P03 BLOCK_ON without BLOCK_OFF')
++            event = dict(
++                event_id=str(len(converted) + 1), session_id=session, round_id=round_id,
++                event_type='OCCLUSION', target_bs_idx=anchor[2:], target_bs_addr=anchor_addresses[anchor],
++                start_ts_pc_us=str(wall), end_ts_pc_us='', confirm_source=confirm_source,
++                time_uncert_ms=str(uncert), notes=(notes + ';' if notes else '') + 'p03_start_event=' + row['event_id'],
++            )
++            converted.append(event)
++            pending[anchor] = event
++        else:
++            if anchor not in pending:
++                raise ValueError('Orphan P03 BLOCK_OFF without BLOCK_ON')
++            event = pending.pop(anchor)
++            event['end_ts_pc_us'] = str(wall)
++            event['time_uncert_ms'] = str(max(Decimal(event['time_uncert_ms']), uncert))
++            event['notes'] += ';p03_end_event=' + row['event_id']
++    return validate_rows(converted)
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description='11-column PC-clock events.csv validator/writer; never infers clock or station mapping')
++    modes = parser.add_subparsers(dest='command', required=True)
++    check = modes.add_parser('check')
++    check.add_argument('path', type=Path)
++    create = modes.add_parser('write')
++    create.add_argument('--output', type=Path, required=True)
++    for field in FIELDS:
++        create.add_argument('--' + field.replace('_', '-'), required=field not in {'end_ts_pc_us', 'notes'}, default='' if field in {'end_ts_pc_us', 'notes'} else None)
++    convert = modes.add_parser('convert-p03', help='Explicitly pair P03 operation points; never infer a missing BLOCK_OFF')
++    convert.add_argument('--input', type=Path, required=True)
++    convert.add_argument('--output', type=Path, required=True)
++    convert.add_argument('--anchor-map', type=Path, required=True, help='JSON object: BS label to verified hex address')
++    convert.add_argument('--confirm-source', choices=sorted(INDEPENDENT_SOURCES), required=True)
++    convert.add_argument('--time-uncert-ms', help='Required when source uncertainty is unknown; never reduces recorded uncertainty')
++    convert.add_argument('--notes', default='')
++    args = parser.parse_args(argv)
++    try:
++        if args.command == 'check':
++            print(json.dumps({'schema': list(FIELDS), 'rows': len(read_events(args.path)), 'clock_alignment': 'NOT_CHECKED'}, ensure_ascii=False))
++        elif args.command == 'convert-p03':
++            rows = convert_p03(args.input, anchor_addresses=read_json(args.anchor_map),
++                               confirm_source=args.confirm_source, time_uncert_ms=args.time_uncert_ms, notes=args.notes)
++            write_events(args.output, rows)
++            print(json.dumps({'rows': len(rows), 'open_intervals': sum(not row['end_ts_pc_us'] for row in rows),
++                              'clock_alignment': 'NOT_CHECKED'}, ensure_ascii=False))
++        else:
++            write_events(args.output, [{field: getattr(args, field) for field in FIELDS}])
++    except (OSError, ValueError) as exc:
++        parser.exit(2, str(exc) + '\n')
++    return 0
++
++
++if __name__ == '__main__':
++    raise SystemExit(main())
+--- /dev/null
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_csv.py
+@@ -0,0 +1,665 @@
++"""独立定义事件字段契约，模拟时钟与地址不构成物理校准。"""
++from __future__ import annotations
++
++import copy
++import csv
++import io
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++import pytest
++
++from v1_hierarchical import event_csv
++
++
++EXPECTED_FIELDS = (
++    "event_id", "session_id", "round_id", "event_type", "target_bs_idx",
++    "target_bs_addr", "start_ts_pc_us", "end_ts_pc_us", "confirm_source",
++    "time_uncert_ms", "notes",
++)
++SAMPLE_LINE = (
++    "1,exp2_p3_e2_20261210,R1,OCCLUSION,1,0x02,"
++    "1733820120000000,1733820240000000,MANUAL_BTN,200.0,"
++    "BS1挡板到位_距基站0.3m_其余链路净空"
++)
++SAMPLE_VALUES = SAMPLE_LINE.split(",")
++PC_ORIGIN = 1700000000000000
++GEN4_ROOT = Path(__file__).resolve().parents[2]
++
++
++def event_row(**changes):
++    """返回独立的字符串行；仅覆盖测试指定字段，不偷偷修正非法输入。"""
++    return dict(zip(EXPECTED_FIELDS, SAMPLE_VALUES), **changes)
++
++
++def relative_row(**changes):
++    """返回靠近模拟 PC 原点的事件；设备原点不得再次加到相对秒上。"""
++    row = event_row(start_ts_pc_us=str(PC_ORIGIN + 7),
++                    end_ts_pc_us=str(PC_ORIGIN + 2_000_011))
++    row.update(changes)
++    return row
++
++
++def raw_csv(tmp_path, rows, fields=EXPECTED_FIELDS, *, bom=False):
++    """绕过被测写入器构造输入，以免 writer 先拦截 reader 的坏格式用例。"""
++    path = tmp_path / "input.csv"
++    with path.open("w", encoding="utf-8-sig" if bom else "utf-8", newline="") as stream:
++        writer = csv.writer(stream, lineterminator="\n")
++        writer.writerow(fields)
++        writer.writerows(rows)
++    return path
++
++
++def save_context(tmp_path, context, *, bom=False):
++    """把模拟上下文写到临时路径；保留 JSON 类型以测试严格数字校验。"""
++    path = tmp_path / "event_context.json"
++    path.write_text(json.dumps(context, ensure_ascii=False),
++                    encoding="utf-8-sig" if bom else "utf-8")
++    return path
++
++
++@pytest.fixture
++def context():
++    """exact8 显式声明，不借助真实配置或数据推断时钟与地址。"""
++    return {
++        "session_id": "exp2_p3_e2_20261210",
++        "round_id": "R1",
++        "timestamp_origin_pc_us": PC_ORIGIN,
++        "timestamp_origin_us": 1000000,
++        "boot_id": 7,
++        "anchor_addresses": {"BS1": "0x02", "BS2": "0x04"},
++        "alignment_source": "EXTERNAL_TRIGGER",
++        "alignment_uncert_ms": "0.2",
++    }
++
++
++@pytest.fixture
++def metadata():
++    """回放元数据仅提供设备原点与 boot，不默认授予合成真值资格。"""
++    return {"timestamp_origin_us": 1000000, "boot_id": 7}
++
++
++@pytest.fixture
++def anchors():
++    """故意颠倒插入顺序，确保 BS 编号来自 one-based idx 而非字典枚举。"""
++    return {"BS2": {}, "BS1": {}}
++
++
++@pytest.mark.parametrize("bom", [False, True], ids=["utf8", "utf8-bom"])
++def test_exact11_user_sample_lossless_roundtrip(tmp_path, bom):
++    """样例的地址、微秒整数、200.0 与中文都必须逐字符保留，输出不带 BOM。"""
++    assert event_csv.FIELDS == EXPECTED_FIELDS
++    text = ",".join(EXPECTED_FIELDS) + "\n" + SAMPLE_LINE + "\n"
++    source = tmp_path / "sample.csv"
++    source.write_bytes(("\ufeff" if bom else "").encode("utf-8") + text.encode("utf-8"))
++    rows = event_csv.read_events(source)
++    assert rows == [event_row()]
++    assert all(isinstance(value, str) for value in rows[0].values())
++    output = tmp_path / "roundtrip.csv"
++    event_csv.write_events(output, rows)
++    assert output.read_bytes() == text.encode("utf-8")
++    assert not output.read_bytes().startswith(b"\xef\xbb\xbf")
++    assert event_csv.read_events(output) == rows
++
++
++def test_csv_quoting_preserves_chinese_commas_quotes_and_newlines(tmp_path):
++    """notes 可含换行、逗号、双引号及首尾空白，必须由标准 CSV quoting 保留。"""
++    notes = '  挡板到位,距离0.3m\n第二行"已确认"\r\n其余链路净空  '
++    row = event_row(notes=notes, session_id="实验,二")
++    source = raw_csv(tmp_path, [[row[field] for field in EXPECTED_FIELDS]], bom=True)
++    assert event_csv.read_events(source) == [row]
++    output = tmp_path / "quoted.csv"
++    event_csv.write_events(output, [row])
++    text = output.read_bytes().decode("utf-8")
++    assert '"实验,二"' in text
++    assert '""已确认""' in text
++    assert list(csv.reader(io.StringIO(text, newline=""))) == [
++        list(EXPECTED_FIELDS), [row[field] for field in EXPECTED_FIELDS],
++    ]
++    assert event_csv.read_events(output) == [row]
++
++
++def test_integer_microseconds_roundtrip_above_float_precision(tmp_path):
++    """>2**53 的相邻微秒与整数词法不可被浮点格式化吞掉。"""
++    row = event_row(start_ts_pc_us="9007199254740993", end_ts_pc_us="9007199254740995",
++                    event_id="001", target_bs_addr="0x0002")
++    source = raw_csv(tmp_path, [[row[field] for field in EXPECTED_FIELDS]])
++    rows = event_csv.read_events(source)
++    assert rows == [row]
++    output = tmp_path / "precise.csv"
++    event_csv.write_events(output, rows)
++    assert event_csv.read_events(output) == [row]
++    assert b"9007199254740993,9007199254740995" in output.read_bytes()
++
++
++BAD_HEADERS = [
++    pytest.param(EXPECTED_FIELDS[1:] + EXPECTED_FIELDS[:1], id="reordered"),
++    pytest.param(EXPECTED_FIELDS + ("extra",), id="extra"),
++    pytest.param(EXPECTED_FIELDS + ("event_id",), id="duplicate-extra"),
++    pytest.param(EXPECTED_FIELDS[:-1] + ("event_id",), id="duplicate-same-width"),
++    pytest.param(("anchor_id", "event_type", "start_s", "end_s", "independent_truth"),
++                 id="legacy-five-seconds"),
++    # 旧 P03 的 target_bs 不能替代当前明确分离的 idx/addr 字段。
++    pytest.param(EXPECTED_FIELDS[:4] + ("target_bs",) + EXPECTED_FIELDS[6:],
++                 id="legacy-p03-target-bs"),
++] + [pytest.param(EXPECTED_FIELDS[:i] + EXPECTED_FIELDS[i + 1:], id="missing-" + field)
++     for i, field in enumerate(EXPECTED_FIELDS)]
++
++
++@pytest.mark.parametrize("header", BAD_HEADERS)
++def test_reader_requires_exact_header_order_and_membership(tmp_path, header):
++    """即使没有数据行，也不能接受多列、少列、重复列、重排或旧版表头。"""
++    with pytest.raises(ValueError):
++        event_csv.read_events(raw_csv(tmp_path, [], fields=header))
++
++
++@pytest.mark.parametrize("width", [1, 5, 10, 12, 13])
++def test_reader_rejects_incomplete_or_extra_record_columns(tmp_path, width):
++    """表头正确不能掩盖后续记录的缺列或多列，包括空的额外列。"""
++    values = (SAMPLE_VALUES + ["", "extra"])[:width]
++    path = raw_csv(tmp_path, [SAMPLE_VALUES, values])
++    with pytest.raises(ValueError):
++        event_csv.read_events(path)
++
++
++def test_reader_rejects_unclosed_quoted_record(tmp_path):
++    """不能把截断的带引号 notes 当成正常记录静默读取。"""
++    path = tmp_path / "broken.csv"
++    path.write_text(",".join(EXPECTED_FIELDS) + "\n" + ",".join(SAMPLE_VALUES[:-1])
++                    + ',"没有闭合\n', encoding="utf-8")
++    with pytest.raises(ValueError):
++        event_csv.read_events(path)
++
++
++INVALID_NUMBERS = [
++    (field, value)
++    for field in ("event_id", "target_bs_idx", "start_ts_pc_us", "end_ts_pc_us")
++    for value in ("-1", "1.0", "1e3", "True", "NaN", "Inf", " 1", "+1", "0")
++] + [
++    ("event_id", ""), ("target_bs_idx", ""), ("start_ts_pc_us", ""),
++    ("target_bs_idx", "256"),
++    ("event_id", str(2**63)), ("start_ts_pc_us", str(2**63)),
++    ("end_ts_pc_us", str(2**63)),
++] + [("time_uncert_ms", value) for value in
++     ("", "-0.1", "NaN", "nan", "Inf", "+Infinity", "-Infinity", "True", "200ms", "1e13")]
++
++
++@pytest.mark.parametrize("field,value", INVALID_NUMBERS)
++def test_invalid_numeric_values_rejected_by_reader_and_writer(tmp_path, field, value):
++    """整数微秒不接收小数/科学计数法；不确定度必须是有限非负毫秒。"""
++    row = event_row(**{field: value})
++    source = raw_csv(tmp_path, [[row[key] for key in EXPECTED_FIELDS]])
++    with pytest.raises(ValueError):
++        event_csv.read_events(source)
++    output = tmp_path / "invalid.csv"
++    with pytest.raises(ValueError):
++        event_csv.write_events(output, [row])
++    assert not output.exists()
++
++
++@pytest.mark.parametrize("field", ["event_id", "target_bs_idx", "start_ts_pc_us", "end_ts_pc_us"])
++@pytest.mark.parametrize("value", [True, None, 1.0, [], {}])
++def test_writer_rejects_wrong_integer_types(tmp_path, field, value):
++    """写入器可接收 Python 整数，但不得把 bool/float 等当作整数微秒。"""
++    path = tmp_path / "wrong-type.csv"
++    with pytest.raises(ValueError):
++        event_csv.write_events(path, [event_row(**{field: value})])
++    assert not path.exists()
++
++
++@pytest.mark.parametrize("value", [None, True, [], {}, float("nan"), float("inf"), -1.0])
++def test_writer_rejects_wrong_uncertainty_types(tmp_path, value):
++    """JSON/Python 非数字类型与非有限浮点值不能成为合法不确定度。"""
++    path = tmp_path / "wrong-uncertainty.csv"
++    with pytest.raises(ValueError):
++        event_csv.write_events(path, [event_row(time_uncert_ms=value)])
++    assert not path.exists()
++
++
++@pytest.mark.parametrize("value", ["02", "2", "0X02", "0x0", "0x0000", "0x10000", "0xGG", " 0x02 "])
++def test_rejects_invalid_address_syntax(tmp_path, value):
++    """地址必须为非零 16 位的 0x 十六进制形式，不能猜测或自动修补。"""
++    row = event_row(target_bs_addr=value)
++    with pytest.raises(ValueError):
++        event_csv.read_events(raw_csv(tmp_path, [[row[key] for key in EXPECTED_FIELDS]]))
++    with pytest.raises(ValueError):
++        event_csv.write_events(tmp_path / "bad-address.csv", [row])
++
++
++@pytest.mark.parametrize("value", ["0x02", "0x0002", "0xaB", "0xFFFF"])
++def test_valid_address_spelling_is_not_normalized(tmp_path, value):
++    """合法大小写与零填充属于原始记录，写回时不应丢失。"""
++    row = event_row(target_bs_addr=value)
++    path = tmp_path / "address.csv"
++    event_csv.write_events(path, [row])
++    assert event_csv.read_events(path) == [row]
++
++
++@pytest.mark.parametrize("field,value", [
++    ("event_type", "occlusion"), ("event_type", "OTHER"),
++    ("session_id", ""), ("session_id", " session"),
++    ("round_id", "R1\nR2"), ("confirm_source", ""),
++    ("confirm_source", "MANUAL_BTN\t"),
++])
++def test_rejects_invalid_required_text(field, value):
++    """除自由 notes 外，标识与来源不能为空或混入控制字符。"""
++    with pytest.raises(ValueError):
++        event_csv.validate_rows([event_row(**{field: value})])
++
++
++@pytest.mark.parametrize("change", ["missing", "extra", "non-string"])
++def test_validate_rows_requires_exact_complete_string_records(change):
++    """校验接口针对 CSV 字符串行；writer 的数字转字符串便利不改变此契约。"""
++    row = event_row()
++    if change == "missing":
++        row.pop("notes")
++    elif change == "extra":
++        row["extra"] = ""
++    else:
++        row["start_ts_pc_us"] = int(row["start_ts_pc_us"])
++    with pytest.raises(ValueError):
++        event_csv.validate_rows([row])
++
++
++@pytest.mark.parametrize("changes", [
++    {}, {"event_id": "01"},
++    {"event_id": "2", "target_bs_addr": "0x04"},
++    {"event_id": "2", "target_bs_idx": "2"},
++    {"event_id": "2", "target_bs_idx": "2", "target_bs_addr": "0x0002"},
++], ids=["duplicate-identity", "numeric-duplicate-identity", "index-to-two-addresses",
++        "address-to-two-indices", "address-alias-conflict"])
++def test_rejects_duplicate_identity_and_conflicting_bidirectional_mapping(tmp_path, changes):
++    """同 session/round 内 identity 与双向 idx↔addr 映射都必须唯一。"""
++    rows = [event_row(), event_row(**changes)]
++    path = raw_csv(tmp_path, [[row[key] for key in EXPECTED_FIELDS] for row in rows])
++    with pytest.raises(ValueError):
++        event_csv.read_events(path)
++    with pytest.raises(ValueError):
++        event_csv.write_events(tmp_path / "conflict.csv", rows)
++
++
++@pytest.mark.parametrize("scope", [{"session_id": "other-session"}, {"round_id": "R2"}])
++def test_identity_and_mapping_uniqueness_are_scoped(tmp_path, scope):
++    """不同 session/round 可复用 event_id 并声明不同站址，不能全局误判冲突。"""
++    rows = [event_row(), event_row(target_bs_addr="0x04", **scope)]
++    path = tmp_path / "scopes.csv"
++    event_csv.write_events(path, rows)
++    assert event_csv.read_events(path) == rows
++
++
++@pytest.mark.parametrize("end", ["", SAMPLE_VALUES[6]])
++def test_open_end_and_zero_length_are_valid(tmp_path, end):
++    """空结束时间表示尚未结束，end==start 是有效零长度而非反向事件。"""
++    row = event_row(end_ts_pc_us=end)
++    path = tmp_path / "endpoints.csv"
++    event_csv.write_events(path, [row])
++    assert event_csv.read_events(path) == [row]
++
++
++def test_end_before_start_is_rejected(tmp_path):
++    """反向区间必须拒绝，不交换端点或取绝对值。"""
++    row = event_row(end_ts_pc_us=str(int(SAMPLE_VALUES[6]) - 1))
++    with pytest.raises(ValueError):
++        event_csv.read_events(raw_csv(tmp_path, [[row[key] for key in EXPECTED_FIELDS]]))
++    path = tmp_path / "backwards.csv"
++    with pytest.raises(ValueError):
++        event_csv.write_events(path, [row])
++    assert not path.exists()
++
++
++@pytest.mark.parametrize('field', ['session_id', 'round_id', 'event_type', 'target_bs_addr', 'confirm_source', 'notes'])
++@pytest.mark.parametrize('value', [None, [], {}, True, 123])
++def test_writer_does_not_stringify_missing_or_structured_text(tmp_path, field, value):
++    output = tmp_path / 'bad-text.csv'
++    with pytest.raises(ValueError):
++        event_csv.write_events(output, [event_row(**{field: value})])
++    assert not output.exists()
++
++
++def test_literal_quote_in_unquoted_notes_is_preserved_by_csv_dialect(tmp_path):
++    path = tmp_path / 'literal.csv'
++    path.write_text(','.join(EXPECTED_FIELDS) + '\n' + ','.join(SAMPLE_VALUES[:-1]) + ',abc"def\n')
++    rows = event_csv.read_events(path)
++    assert rows[0]['notes'] == 'abc"def'
++    output = tmp_path / 'quoted.csv'
++    event_csv.write_events(output, rows)
++    assert b'"abc""def"' in output.read_bytes()
++    assert event_csv.read_events(output) == rows
++
++
++def test_writer_exclusive_create_never_overwrites(tmp_path):
++    """已有文件即使内容不是 CSV 也不能覆盖或截断。"""
++    path = tmp_path / "existing.csv"
++    original = b"existing content\x00\xff"
++    path.write_bytes(original)
++    with pytest.raises(FileExistsError):
++        event_csv.write_events(path, [event_row()])
++    assert path.read_bytes() == original
++
++
++@pytest.mark.parametrize("existing", [False, True])
++def test_writer_validates_entire_iterable_before_opening(tmp_path, existing):
++    """末行非法时不能留下半成品；已有路径也应先报告校验错而非文件冲突。"""
++    path = tmp_path / "atomic-validation.csv"
++    original = b"leave untouched"
++    if existing:
++        path.write_bytes(original)
++    rows = (row for row in [event_row(), event_row(event_id="2", target_bs_idx="0")])
++    with pytest.raises(ValueError):
++        event_csv.write_events(path, rows)
++    assert path.read_bytes() == original if existing else not path.exists()
++
++
++def test_writer_accepts_native_integers_without_float_conversion(tmp_path):
++    """API 的整数便利输入仍需保留 >2**53 的微秒位，不能经过 float。"""
++    row = event_row(event_id=1, target_bs_idx=1, start_ts_pc_us=9007199254740993,
++                    end_ts_pc_us=9007199254740995, time_uncert_ms=200.0)
++    path = tmp_path / "native.csv"
++    event_csv.write_events(path, [row])
++    assert event_csv.read_events(path) == [{key: str(value) for key, value in row.items()}]
++
++
++def test_align_requires_explicit_context(metadata, anchors):
++    """缺上下文不允许从事件时间或回放元数据猜测 PC/设备时钟关系。"""
++    with pytest.raises(ValueError):
++        event_csv.align_events([relative_row()], None, metadata, anchors)
++
++
++def test_align_missing_context_file_is_not_silently_disabled(tmp_path, metadata, anchors):
++    """给出的上下文路径不存在属于输入错误，不能伪装为无真值。"""
++    with pytest.raises(FileNotFoundError):
++        event_csv.align_events([relative_row()], tmp_path / "missing.json", metadata, anchors)
++
++
++CONTEXT_FIELDS = (
++    "session_id", "round_id", "timestamp_origin_pc_us", "timestamp_origin_us",
++    "boot_id", "anchor_addresses", "alignment_source", "alignment_uncert_ms",
++)
++
++
++@pytest.mark.parametrize("mutation", list(CONTEXT_FIELDS) + ["extra", "empty-list", "null"])
++def test_context_requires_exact_eight_fields(tmp_path, context, metadata, anchors, mutation):
++    """exact8 不接受字段缺失、多余字段及错误 JSON 顶层类型。"""
++    assert set(context) == set(CONTEXT_FIELDS)
++    if mutation == "extra":
++        context["extra"] = "not allowed"
++    elif mutation == "empty-list":
++        context = []
++    elif mutation == "null":
++        context = None
++    else:
++        context.pop(mutation)
++    with pytest.raises(ValueError):
++        event_csv.align_events([relative_row()], save_context(tmp_path, context), metadata, anchors)
++
++
++@pytest.mark.parametrize("mutation", ["malformed", "truncated", "duplicate-root", "duplicate-anchor"])
++def test_context_rejects_bad_json_and_duplicate_keys(tmp_path, context, metadata, anchors, mutation):
++    """重复键即便值相同也必须拒绝，防止 JSON 最后一个值覆盖校准信息。"""
++    text = json.dumps(context)
++    if mutation == "malformed":
++        text = "not json"
++    elif mutation == "truncated":
++        text = text[:-1]
++    elif mutation == "duplicate-root":
++        text = text[:-1] + ', "boot_id": 7}'
++    else:
++        text = text.replace('"BS1": "0x02"', '"BS1": "0x02", "BS1": "0x02"')
++    path = tmp_path / "bad-context.json"
++    path.write_text(text, encoding="utf-8")
++    with pytest.raises(ValueError):
++        event_csv.align_events([relative_row()], path, metadata, anchors)
++
++
++@pytest.mark.parametrize("field", ["session_id", "round_id"])
++def test_align_rejects_scope_mismatch_in_any_row(tmp_path, context, metadata, anchors, field):
++    """所有行都要匹配上下文 scope，不能只检查第一行。"""
++    rows = [relative_row(), relative_row(event_id="2", **{field: "other"})]
++    with pytest.raises(ValueError):
++        event_csv.align_events(rows, save_context(tmp_path, context), metadata, anchors)
++
++
++@pytest.mark.parametrize("field,value", [
++    ("timestamp_origin_us", 1000001), ("boot_id", 8),
++    ("timestamp_origin_us", None), ("boot_id", None),
++])
++def test_align_rejects_metadata_origin_or_boot_mismatch(tmp_path, context, metadata, anchors, field, value):
++    """设备原点和 boot 必须与当前回放完全一致，缺一项也不能猜测。"""
++    if value is None:
++        metadata.pop(field)
++    else:
++        metadata[field] = value
++    with pytest.raises(ValueError):
++        event_csv.align_events([relative_row()], save_context(tmp_path, context), metadata, anchors)
++
++
++@pytest.mark.parametrize("field,value", [
++    ("timestamp_origin_pc_us", 0), ("timestamp_origin_pc_us", -1),
++    ("timestamp_origin_pc_us", 1700000000000000.0), ("timestamp_origin_pc_us", True),
++    ("timestamp_origin_pc_us", "1.7e15"), ("timestamp_origin_pc_us", None),
++    ("timestamp_origin_us", -1), ("timestamp_origin_us", 1000000.0),
++    ("boot_id", 0), ("boot_id", 7.0), ("boot_id", True), ("boot_id", 2**32),
++    ("alignment_uncert_ms", -0.1), ("alignment_uncert_ms", "NaN"),
++    ("alignment_uncert_ms", "Inf"), ("alignment_uncert_ms", None),
++    ("alignment_uncert_ms", True),
++    ("session_id", ""), ("round_id", " R1"), ("alignment_source", ""),
++])
++def test_context_rejects_invalid_values(tmp_path, context, metadata, anchors, field, value):
++    """上下文整数也不得经 float 或 bool 接受；时钟不确定度必须有限非负。"""
++    context[field] = value
++    with pytest.raises(ValueError):
++        event_csv.align_events([relative_row()], save_context(tmp_path, context), metadata, anchors)
++
++
++@pytest.mark.parametrize("addresses", [
++    {"BS1": "0x02"},
++    {"BS1": "0x02", "BS2": "0x04", "BS3": "0x06"},
++    {"BS0": "0x02", "BS1": "0x04"},
++    {"BS1": "0x02", "BS2": "0x0002"},
++    {"BS1": "0x02", "BS2": "04"},
++    {"BS1": "0x00", "BS2": "0x04"},
++    {"BS1": 2, "BS2": "0x04"},
++    ["0x02", "0x04"],
++])
++def test_context_rejects_anchor_membership_and_address_conflicts(tmp_path, context, metadata, anchors, addresses):
++    """上下文地址应覆盖全部配置站点且数值唯一，零填充别名不能绕过检查。"""
++    context["anchor_addresses"] = addresses
++    with pytest.raises(ValueError):
++        event_csv.align_events([relative_row()], save_context(tmp_path, context), metadata, anchors)
++
++
++@pytest.mark.parametrize("idx,addr", [("0", "0x02"), ("1", "0x04"), ("2", "0x02"), ("3", "0x06")])
++def test_align_rejects_unknown_or_mismatched_target(tmp_path, context, metadata, anchors, idx, addr):
++    """不能把 one-based 索引平移、按地址反查补救或忽略目标地址冲突。"""
++    row = relative_row(target_bs_idx=idx, target_bs_addr=addr)
++    with pytest.raises(ValueError):
++        event_csv.align_events([row], save_context(tmp_path, context), metadata, anchors)
++
++
++@pytest.mark.parametrize("bom", [False, True])
++def test_align_onebased_mapping_uncertainty_sum_and_no_input_mutation(tmp_path, context, metadata, anchors, bom):
++    """按声明原点先减整数再转秒；不确定度相加，源行/元数据不能被原地改写。"""
++    rows = [relative_row(time_uncert_ms="0.1"),
++            relative_row(event_id="2", event_type="DROPOUT", target_bs_idx="2",
++                         target_bs_addr="0x0004", end_ts_pc_us="", time_uncert_ms="0")]
++    before = copy.deepcopy((rows, context, metadata, anchors))
++    events, reason = event_csv.align_events(rows, save_context(tmp_path, context, bom=bom), metadata, anchors)
++    assert reason == ""
++    expected = [dict(rows[0], anchor_id="BS1", event_type="occlusion", start_s=0.000007,
++                     end_s=2.000011, aligned_time_uncert_ms=0.3),
++                dict(rows[1], anchor_id="BS2", event_type="dropout", start_s=0.000007,
++                     end_s=None, aligned_time_uncert_ms=0.2)]
++    assert events == expected
++    assert (rows, context, metadata, anchors) == before
++    assert all(event is not row for event, row in zip(events, rows))
++
++
++@pytest.mark.parametrize("pc_origin", [PC_ORIGIN, 2**60 + 1000])
++@pytest.mark.parametrize("start_delta,end_delta", [(1, 3), (-1, 0), (0, 0), (7, None)])
++def test_alignment_subtracts_integer_origins_before_float_conversion(
++    tmp_path, context, metadata, anchors, pc_origin, start_delta, end_delta,
++):
++    """精确比较微秒差，禁止用宽松 approx 掩盖大 PC 时间提前转 float 的损失。"""
++    context["timestamp_origin_pc_us"] = pc_origin
++    row = relative_row(start_ts_pc_us=str(pc_origin + start_delta),
++                        end_ts_pc_us="" if end_delta is None else str(pc_origin + end_delta))
++    row = event_csv.validate_rows([row])[0]
++    events, reason = event_csv.align_events([row], save_context(tmp_path, context), metadata, anchors)
++    assert reason == ""
++    assert len(events) == 1
++    assert events[0]["start_s"] == start_delta / 1_000_000
++    assert events[0]["end_s"] == (None if end_delta is None else end_delta / 1_000_000)
++    assert events[0]["aligned_time_uncert_ms"] == 200.2
++
++
++@pytest.mark.parametrize("source", ["MANUAL_BTN", "VIDEO_REVIEW", "EXTERNAL_TRIGGER"])
++def test_independent_confirmation_sources_enable_events(tmp_path, context, metadata, anchors, source):
++    """三个独立确认来源无需合成 evidence 即可启用事件指标。"""
++    row = relative_row(event_type="BIAS", confirm_source=source)
++    events, reason = event_csv.align_events([row], save_context(tmp_path, context), metadata, anchors)
++    assert reason == ""
++    assert len(events) == 1
++    assert events[0]["event_type"] == "bias"
++    assert events[0]["confirm_source"] == source
++
++
++@pytest.mark.parametrize("unverified_position", [0, 1, 2])
++def test_any_unverified_confirmation_disables_entire_table(
++    tmp_path, context, metadata, anchors, unverified_position,
++):
++    """任意位置一行不可信就禁用全表，不能过滤坏行后缩小评价分母。"""
++    metadata["evidence"] = "DETERMINISTIC_SYNTHETIC_fixture"
++    rows = [relative_row(event_id=str(i + 1)) for i in range(3)]
++    rows[unverified_position]["confirm_source"] = "UNVERIFIED"
++    events, reason = event_csv.align_events(rows, save_context(tmp_path, context), metadata, anchors)
++    assert events == []
++    assert isinstance(reason, str) and reason
++    assert "confirm_source" in reason
++
++
++@pytest.mark.parametrize("evidence,enabled", [
++    (None, False), ("", False), ("SYNTHETIC", False),
++    ("xDETERMINISTIC_SYNTHETIC", False), (" DETERMINISTIC_SYNTHETIC", False),
++    ("deterministic_synthetic", False),
++    ("DETERMINISTIC_SYNTHETIC", True), ("DETERMINISTIC_SYNTHETIC_fixture", True),
++])
++def test_synthetic_confirmation_requires_metadata_evidence_prefix(
++    tmp_path, context, metadata, anchors, evidence, enabled,
++):
++    """SYNTHETIC 仅由 metadata.evidence 的大小写敏感前缀授权，不按子串或注释猜测。"""
++    if evidence is not None:
++        metadata["evidence"] = evidence
++    context["alignment_source"] = "DETERMINISTIC_SYNTHETIC_fixture"
++    rows = [relative_row(), relative_row(event_id="2", confirm_source="SYNTHETIC",
++                                         notes="DETERMINISTIC_SYNTHETIC")]
++    events, reason = event_csv.align_events(rows, save_context(tmp_path, context), metadata, anchors)
++    if enabled:
++        assert len(events) == 2
++        assert reason == ""
++        assert [event["confirm_source"] for event in events] == ["MANUAL_BTN", "SYNTHETIC"]
++    else:
++        assert events == []
++        assert isinstance(reason, str) and "SYNTHETIC" in reason
++
++
++def test_empty_table_is_na_but_explicit_context_still_validated(tmp_path, context, metadata, anchors):
++    from v1_hierarchical.evaluate import NO_EVENTS_REASON, _events
++    path = tmp_path / 'empty.csv'
++    event_csv.write_events(path, [])
++    assert _events(path, None, metadata, anchors) == ([], NO_EVENTS_REASON)
++    context_path = save_context(tmp_path, context)
++    assert _events(path, context_path, metadata, anchors) == ([], NO_EVENTS_REASON)
++    context['boot_id'] += 1
++    with pytest.raises(ValueError):
++        _events(path, save_context(tmp_path, context), metadata, anchors)
++    with pytest.raises(ValueError, match='requires --events'):
++        _events(None, context_path, metadata, anchors)
++
++
++def test_context_array_aligns_all_rounds_without_filtering(tmp_path, context, metadata, anchors):
++    contexts = [dict(context, round_id=f'R{i}') for i in (1, 2, 3)]
++    rows = [relative_row(round_id=f'R{i}', event_id='1') for i in (1, 2, 3)]
++    aligned, reason = event_csv.align_events(rows, save_context(tmp_path, contexts), metadata, anchors)
++    assert not reason
++    assert [event['round_id'] for event in aligned] == ['R1', 'R2', 'R3']
++    assert all(event['start_s'] == 0.000007 for event in aligned)
++    assert len(aligned) == len(rows)
++    single, reason = event_csv.align_events(rows[:1], save_context(tmp_path, contexts[:1]), metadata, anchors)
++    assert single == aligned[:1] and not reason
++
++
++@pytest.mark.parametrize('problem', ['duplicate', 'missing', 'bad-boot', 'mixed-session'])
++def test_multiround_context_never_guesses_scope(tmp_path, context, metadata, anchors, problem):
++    contexts = [context, dict(context, round_id='R2')]
++    rows = [relative_row(), relative_row(round_id='R2')]
++    if problem == 'duplicate':
++        contexts.append(context)
++    elif problem == 'missing':
++        contexts.pop()
++    elif problem == 'bad-boot':
++        contexts[1]['boot_id'] += 1
++    else:
++        rows[1]['session_id'] = contexts[1]['session_id'] = 'another-session'
++    with pytest.raises(ValueError):
++        event_csv.align_events(rows, save_context(tmp_path, contexts), metadata, anchors)
++
++
++def test_published_templates_match_shared_interface(tmp_path, metadata, anchors):
++    schema = GEN4_ROOT.parents[1] / '04_data_and_schemas/01_schemas_and_protocols/05_events_v1'
++    assert event_csv.read_events(schema / 'events.template.csv') == []
++    assert event_csv.read_events(schema / 'events.example.csv') == [event_row()]
++    with pytest.raises(ValueError):
++        event_csv.align_events([relative_row()], schema / 'event_context.template.json', metadata, anchors)
++
++
++def run_cli(*args):
++    """从 Gen4 父目录运行真实 CLI；子进程同样禁用字节码，文件参数仅用临时路径。"""
++    return subprocess.run(
++        [sys.executable, "-B", "-m", "v1_hierarchical.event_csv", *map(str, args)],
++        cwd=GEN4_ROOT, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
++        capture_output=True, text=True, check=False, timeout=20,
++    )
++
++
++def cli_write_args(path, row):
++    """把样例原始字符串作为参数传递，不用 shell quoting 重新解释中文与空白。"""
++    args = ["write", "--output", path]
++    for field in EXPECTED_FIELDS:
++        args.extend(["--" + field.replace("_", "-"), row[field]])
++    return args
++
++
++def test_cli_write_check_and_exclusive_create(tmp_path):
++    """CLI 写入与 check 使用相同 exact11 协议，check 不宣称已完成时钟对齐。"""
++    path = tmp_path / "cli.csv"
++    args = cli_write_args(path, event_row())
++    written = run_cli(*args)
++    assert written.returncode == 0, written.stderr
++    original = path.read_bytes()
++    assert event_csv.read_events(path) == [event_row()]
++    assert not original.startswith(b"\xef\xbb\xbf")
++    checked = run_cli("check", path)
++    assert checked.returncode == 0, checked.stderr
++    assert json.loads(checked.stdout) == {
++        "schema": list(EXPECTED_FIELDS), "rows": 1, "clock_alignment": "NOT_CHECKED",
++    }
++    overwritten = run_cli(*args)
++    assert overwritten.returncode == 2
++    assert overwritten.stderr
++    assert path.read_bytes() == original
++
++
++def test_cli_rejects_invalid_write_and_legacy_check(tmp_path):
++    """CLI 错误使用非零退出码，并且先校验再落盘，不生成非法事件文件。"""
++    output = tmp_path / "bad-cli.csv"
++    written = run_cli(*cli_write_args(output, event_row(target_bs_idx="0")))
++    assert written.returncode == 2
++    assert written.stderr
++    assert not output.exists()
++    legacy = raw_csv(tmp_path, [], fields=("anchor_id", "event_type", "start_s", "end_s", "independent_truth"))
++    checked = run_cli("check", legacy)
++    assert checked.returncode == 2
++    assert checked.stderr
+--- /dev/null
++++ b/03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_p03_events.py
+@@ -0,0 +1,169 @@
++from datetime import datetime, timedelta, timezone
++import csv
++import json
++from pathlib import Path
++import subprocess
++import sys
++
++import pytest
++
++from v1_hierarchical.event_csv import (
++    P03_FIELDS, P03_CONFIRMATION_FIELDS, convert_p03, read_events, write_events,
++)
++
++
++def points(operations, *, confirmed=False):
++    start = datetime(2024, 12, 10, 9, 0, tzinfo=timezone.utc)
++    rows = []
++    for index, (operation, anchor, round_id) in enumerate(operations):
++        row = dict(session_id='exp2_p3_e2_20261210', round_id=round_id, event_id=f'E2E{index+1:05d}',
++                   t_mono_ns=str(1000000000 + index * 1000000000),
++                   t_wall_iso=(start + timedelta(seconds=index)).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
++                   event=operation, target_anchor=anchor, elapsed_s=f'{index:.6f}')
++        if confirmed:
++            row.update(operator_confirmed='true', event_time_semantics='operator_confirmation_after_physical_action',
++                       event_uncertainty_s='0.25')
++        rows.append(row)
++    return rows
++
++
++def write_points(path, rows, *, confirmed=False):
++    with path.open('w', newline='', encoding='utf-8') as stream:
++        writer = csv.DictWriter(stream, fieldnames=P03_FIELDS + (P03_CONFIRMATION_FIELDS if confirmed else ()))
++        writer.writeheader()
++        writer.writerows(rows)
++    return path
++
++
++def convert(path, **kwargs):
++    options = dict(anchor_addresses={'BS1': '0x02', 'BS2': '0x04'}, confirm_source='MANUAL_BTN', time_uncert_ms='200.0')
++    options.update(kwargs)
++    return convert_p03(path, **options)
++
++
++def complete_points(**kwargs):
++    return points([('ACQUISITION_START', '', 'R1'), ('ROUND_START', '', 'R1'),
++                   ('BLOCK_ON', 'BS1', 'R1'), ('BLOCK_OFF', 'BS1', 'R1'),
++                   ('ROUND_END', '', 'R1'), ('ROUND_START', '', 'R2'),
++                   ('BLOCK_ON', 'BS2', 'R2'), ('BLOCK_OFF', 'BS2', 'R2'),
++                   ('ROUND_END', '', 'R2'), ('ACQUISITION_END', '', 'R2')], **kwargs)
++
++
++def test_pair_rounds_without_inventing_sample_date(tmp_path):
++    source = write_points(tmp_path / 'p03_events.csv', complete_points())
++    before = source.read_bytes()
++    result = convert(source, notes='挡板,到位\n确认')
++    assert len(result) == 2
++    assert result[0]['start_ts_pc_us'] == '1733821202000000'
++    assert result[0]['end_ts_pc_us'] == '1733821203000000'
++    assert result[0]['session_id'] == 'exp2_p3_e2_20261210'
++    assert result[0]['target_bs_idx'] == '1' and result[0]['target_bs_addr'] == '0x02'
++    assert result[1]['round_id'] == 'R2' and result[1]['target_bs_addr'] == '0x04'
++    assert [r['event_id'] for r in result] == ['1', '2']
++    assert 'p03_start_event=E2E00003;p03_end_event=E2E00004' in result[0]['notes']
++    assert result[0]['notes'].startswith('挡板,到位\n确认;')
++    assert source.read_bytes() == before
++    output = tmp_path / 'events.csv'
++    write_events(output, result)
++    assert read_events(output) == result
++
++
++@pytest.mark.parametrize('shift_ms', [2, 3600000])
++def test_forward_wall_clock_jump_rejected(tmp_path, shift_ms):
++    rows = complete_points()
++    for row in rows[3:]:
++        stamp = datetime.fromisoformat(row['t_wall_iso'].replace('Z', '+00:00')) + timedelta(milliseconds=shift_ms)
++        row['t_wall_iso'] = stamp.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
++    with pytest.raises(ValueError, match='wall/monotonic disagreement'):
++        convert(write_points(tmp_path / 'p03.csv', rows))
++
++
++def test_wall_millisecond_quantization_is_allowed(tmp_path):
++    rows = complete_points()
++    for row in rows[2:]:
++        row['t_mono_ns'] = str(int(row['t_mono_ns']) + 999999)
++        row['elapsed_s'] = str((int(row['t_mono_ns']) - 1000000000) / 1e9)
++    assert len(convert(write_points(tmp_path / 'p03.csv', rows))) == 2
++
++
++def test_exit_leaves_open_interval(tmp_path):
++    rows = points([('ACQUISITION_START', '', 'R1'), ('BLOCK_ON', 'BS1', 'R1'),
++                   ('ROUND_END_INCOMPLETE', '', 'R1'), ('ACQUISITION_END_ON_EXIT', '', 'R1')])
++    result = convert(write_points(tmp_path / 'p03.csv', rows))
++    assert len(result) == 1 and result[0]['end_ts_pc_us'] == ''
++    assert 'p03_end_event' not in result[0]['notes']
++
++
++def test_recorded_uncertainty_never_reduced(tmp_path):
++    rows = complete_points(confirmed=True)
++    rows[3]['event_uncertainty_s'] = '0.45'
++    source = write_points(tmp_path / 'p03.csv', rows, confirmed=True)
++    assert convert(source)[0]['time_uncert_ms'] == '450.00'
++    assert convert(source, time_uncert_ms=None)[0]['time_uncert_ms'] == '450.00'
++    assert convert(source, time_uncert_ms='700')[0]['time_uncert_ms'] == '700'
++
++
++@pytest.mark.parametrize('confirmed', [False, True])
++def test_unknown_uncertainty_requires_explicit_input(tmp_path, confirmed):
++    rows = complete_points(confirmed=confirmed)
++    if confirmed:
++        for row in rows:
++            row['event_uncertainty_s'] = 'UNKNOWN'
++    source = write_points(tmp_path / 'p03.csv', rows, confirmed=confirmed)
++    with pytest.raises(ValueError, match='uncertainty'):
++        convert(source, time_uncert_ms=None)
++    assert convert(source)[0]['time_uncert_ms'] == '200.0'
++
++
++@pytest.mark.parametrize('mutation', [
++    lambda rows: rows[2].update(event='BLOCK_OFF'),
++    lambda rows: rows[3].update(event='BLOCK_ON'),
++    lambda rows: rows[3].update(round_id='R2'),
++    lambda rows: rows[3].update(target_anchor='BS2'),
++    lambda rows: rows[3].update(event='UNKNOWN'),
++    lambda rows: rows[3].update(t_mono_ns='1'),
++    lambda rows: rows[3].update(t_wall_iso='2024-12-09T09:00:03.000Z'),
++    lambda rows: rows[3].update(t_wall_iso='2024-12-10T09:00:03'),
++    lambda rows: rows[3].update(elapsed_s='9.000000'),
++    lambda rows: rows[3].update(session_id='other'),
++    lambda rows: rows[3].update(event_id='E2E00003'),
++    lambda rows: rows[0].update(target_anchor='BS1'),
++])
++def test_malformed_operations_rejected_without_repair(tmp_path, mutation):
++    rows = complete_points()
++    mutation(rows)
++    with pytest.raises(ValueError):
++        convert(write_points(tmp_path / 'p03.csv', rows))
++
++
++@pytest.mark.parametrize('mutation', [
++    {'operator_confirmed': 'false'}, {'event_time_semantics': 'inferred'},
++    {'event_uncertainty_s': '-1'}, {'event_uncertainty_s': 'nan'},
++])
++def test_recorded_evidence_not_overridden(tmp_path, mutation):
++    rows = complete_points(confirmed=True)
++    rows[2].update(mutation)
++    with pytest.raises(ValueError):
++        convert(write_points(tmp_path / 'p03.csv', rows, confirmed=True))
++
++
++@pytest.mark.parametrize('mapping', [{}, {'BS1': '0x02'}, {'BS1': '0x02', 'BS2': '0x02'}, {'BS0': '0x02'}])
++def test_map_is_explicit_and_bijective(tmp_path, mapping):
++    with pytest.raises(ValueError):
++        convert(write_points(tmp_path / 'p03.csv', complete_points()), anchor_addresses=mapping)
++
++
++def test_cli_wrapper_conversion_and_no_overwrite(tmp_path):
++    source = write_points(tmp_path / 'p03_events.csv', complete_points())
++    mapping = tmp_path / 'anchors.json'
++    mapping.write_text(json.dumps({'BS1': '0x02', 'BS2': '0x04'}))
++    entry = Path(__file__).resolve().parents[4] / '03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/events.py'
++    output = tmp_path / 'events.csv'
++    args = [sys.executable, '-B', str(entry), 'convert-p03', '--input', str(source), '--output', str(output),
++            '--anchor-map', str(mapping), '--confirm-source', 'MANUAL_BTN', '--time-uncert-ms', '200.0']
++    result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True)
++    assert result.returncode == 0, result.stderr
++    assert json.loads(result.stdout) == {'rows': 2, 'open_intervals': 0, 'clock_alignment': 'NOT_CHECKED'}
++    before = output.read_bytes()
++    assert subprocess.run(args, capture_output=True).returncode != 0
++    assert output.read_bytes() == before
+--- /dev/null
++++ b/04_data_and_schemas/01_schemas_and_protocols/05_events_v1/event_context.template.json
+@@ -0,0 +1,15 @@
++{
++  "session_id": "",
++  "round_id": "",
++  "timestamp_origin_pc_us": null,
++  "timestamp_origin_us": null,
++  "boot_id": null,
++  "anchor_addresses": {
++    "BS1": null,
++    "BS2": null,
++    "BS3": null,
++    "BS4": null
++  },
++  "alignment_source": "",
++  "alignment_uncert_ms": null
++}
+--- /dev/null
++++ b/04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.example.csv
+@@ -0,0 +1,2 @@
++event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes
++1,exp2_p3_e2_20261210,R1,OCCLUSION,1,0x02,1733820120000000,1733820240000000,MANUAL_BTN,200.0,BS1挡板到位_距基站0.3m_其余链路净空
+--- /dev/null
++++ b/04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.template.csv
+@@ -0,0 +1 @@
++event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes

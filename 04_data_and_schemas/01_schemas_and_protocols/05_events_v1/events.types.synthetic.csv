@@ -1,0 +1,6 @@
+event_id,session_id,round_id,event_type,target_bs_idx,target_bs_addr,start_ts_pc_us,end_ts_pc_us,confirm_source,time_uncert_ms,notes
+1,synthetic_events_types,R1,OCCLUSION,1,0x02,1700000001000000,1700000002000000,SYNTHETIC,200.0,合成格式测试_非实测
+2,synthetic_events_types,R1,STOP_TX,2,0x03,1700000003000000,1700000004000000,SYNTHETIC,100.0,合成格式测试_非实测
+3,synthetic_events_types,R1,POWER_OFF,3,0x04,1700000005000000,1700000006000000,SYNTHETIC,200.0,合成格式测试_非实测
+4,synthetic_events_types,R2,COMM_DROP,4,0x05,1700000011000000,1700000012000000,SYNTHETIC,50.0,合成格式测试_非实测
+5,synthetic_events_types,R2,NODE_REBOOT,1,0x02,1700000013000000,,SYNTHETIC,200.0,合成开放事件_不推断物理结束

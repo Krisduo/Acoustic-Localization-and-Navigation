@@ -1,0 +1,36 @@
+{
+  "changed": [
+    "02_upper_host_pc/README.md",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/E2Control.h",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/MainWindow.cpp",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.cpp",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.pro",
+    "02_upper_host_pc/01_qt_host/slot_system_ui/slot_system_ui.pro",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/E2Control.h",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/MainWindow.cpp",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.cpp",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.pro",
+    "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/slot_system_ui.pro",
+    "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/README.md",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/event_csv.py",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/watchdog_delivery_report.md",
+    "04_data_and_schemas/01_schemas_and_protocols/README.md"
+  ],
+  "added": [
+    "02_upper_host_pc/StandardEventLog.h",
+    "02_upper_host_pc/StandardEventsRuntimeTests.h",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_compatibility.py",
+    "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_event_sensitivity.py",
+    "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events_config.template.json",
+    "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/events.types.synthetic.csv",
+    "04_data_and_schemas/01_schemas_and_protocols/05_events_v1/event_context.rounds.synthetic.json"
+  ]
+}

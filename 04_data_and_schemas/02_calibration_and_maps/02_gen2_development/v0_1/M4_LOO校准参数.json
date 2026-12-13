@@ -1,0 +1,18 @@
+{
+  "BS1": {
+    "internal_weighted_rms_q995": 3.1155774220506016,
+    "heldout_abs_residual_m_q995": 0.17988955215643396
+  },
+  "BS2": {
+    "internal_weighted_rms_q995": 5.862674115275055,
+    "heldout_abs_residual_m_q995": 0.13027805731720674
+  },
+  "BS3": {
+    "internal_weighted_rms_q995": 3.223676817569574,
+    "heldout_abs_residual_m_q995": 0.15899046649192178
+  },
+  "BS4": {
+    "internal_weighted_rms_q995": 5.327733477000871,
+    "heldout_abs_residual_m_q995": 0.3345939093783432
+  }
+}

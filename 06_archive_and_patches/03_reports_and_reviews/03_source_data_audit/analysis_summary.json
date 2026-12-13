@@ -1,0 +1,26 @@
+{
+  "archive": "/home/xyhi/Downloads/批量下载-室内高精度定位与导航等167个文件.zip",
+  "archive_sha256": "7fd7cc2bf84ca257d0ed5cdeeff0ee0f96a5c161a8d63bc000ee3c13d72d2b60",
+  "archive_members": 167,
+  "archive_crc_pass": true,
+  "raw_rows": {
+    "tof": 5191,
+    "position": 5155,
+    "sound_speed_reports": 188
+  },
+  "lineage": {
+    "segmented_tof_source_columns_identical": true,
+    "segmented_position_source_columns_identical": true
+  },
+  "strict_framing": {
+    "complete_cycles": 1023,
+    "incomplete_candidates": 167,
+    "cycle_start_interval_median_s": 2.002,
+    "cycle_span_median_s": 1.501
+  },
+  "duplicates": {
+    "tof_exact_duplicate_extra_rows": 35,
+    "position_exact_duplicate_extra_rows": 99
+  },
+  "health": "NOT_COMPUTED_MISSING_EXECUTABLE_IMPLEMENTATION"
+}

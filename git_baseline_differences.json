@@ -1,0 +1,218 @@
+{
+  "date": "2026-12-11",
+  "evidence": [
+    "05_results_and_figures/03_events_interface_validation_20261209/integrity.json",
+    "05_results_and_figures/04_events_rounds_validation_20261209/workspace_integrity.json"
+  ],
+  "counts": {
+    "第二轮 Qt 原生导出/五类事件/分轮评价": 11,
+    "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价": 11,
+    "第一轮 events 接口统一": 7
+  },
+  "differences": [
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/E2Control.h",
+      "manifest_sha256": "92aa4095979e1272edb3041f2ecf94db53c57d76d1d5067817d590b4264e37b8",
+      "current_sha256": "e13c5fbde697395b80322be7e4453b1f6ca0e51c6923407e82b04d1aac29d8ae",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/ExperimentLog.h",
+      "manifest_sha256": "5ff1d061c11a8b6026dec9ea17a7e62075b91997b06cf9cc639fa3febf786509",
+      "current_sha256": "a1d93cdb849889b36a0dd1d848af083b6346b3c947d45569d1e6d379eee1475d",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/MainWindow.cpp",
+      "manifest_sha256": "b7f86a32f83cf363ea1b007b25d5f0bc2317a5158163c3bac6e51b196c3d4093",
+      "current_sha256": "15640dbe332f91ad26cbea48cc73e00ba13903506cd9c2a72991d5e599ae390e",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/check_e2_logs.py",
+      "manifest_sha256": "2031ab92ed1c51e731c7025b96e29d0fffa05c4471aa8a49c171e293b3ab4568",
+      "current_sha256": "7df3bfa4b6e524d60c2f1fa492c728b1ece7e4903bbad32c2801395cf4bed056",
+      "classification": "第一轮 events 接口统一",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.cpp",
+      "manifest_sha256": "99a32a90ff3fd903faf283ceec88aa82585eee452b8cf60b49128f81e6634b99",
+      "current_sha256": "30bb323fa426f533d3cf462a3ef2a21b62b13e748018dd369a3c56bda2276a98",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/p03_logger_runtime_test.pro",
+      "manifest_sha256": "ab37adf6a2a3ab1ade1295237e9827b493609d8d6a11307e4731d69f6af555e4",
+      "current_sha256": "f0de968f610213e7166974a2fb388178d15063da9b8897baf99aa0b8172664f3",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/slot_system_ui.pro",
+      "manifest_sha256": "49a8219b4671f144ae5e3dce35f812390893fe565d4f8b132967400e2da831f9",
+      "current_sha256": "1ec1286f257a4669ee4d7de1572dc59947e17197a4c25e2500f5c058c3a992a1",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/01_qt_host/slot_system_ui/test_p03_schema.py",
+      "manifest_sha256": "01cd7e92e00925b017956d34ca639dddd2046bd4c00b338ff4f08bee0b33ecad",
+      "current_sha256": "9ae34b3a7d956d17cad17070ecea23626a765db4102f19b093957bb1ad39654c",
+      "classification": "第一轮 events 接口统一",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/E2Control.h",
+      "manifest_sha256": "92aa4095979e1272edb3041f2ecf94db53c57d76d1d5067817d590b4264e37b8",
+      "current_sha256": "e13c5fbde697395b80322be7e4453b1f6ca0e51c6923407e82b04d1aac29d8ae",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/ExperimentLog.h",
+      "manifest_sha256": "d85397d2ef9d4f9aac13fdfcf0e4275aacc34ace8e989bfa6c9b15665f63c649",
+      "current_sha256": "331292b405f6285d3e0565eb0cb12bfb6ddbd8960af450d43e4c2680cb2b98a3",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/MainWindow.cpp",
+      "manifest_sha256": "d07f69471190be08c56d102418e97a79a4768e20a5888e714970f2b1ea2b24b2",
+      "current_sha256": "e9e61c40a7e2c9416d8e17a2d0d20febefa0a3def15d744e51fe3dcf433de273",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/check_e2_logs.py",
+      "manifest_sha256": "13a5595231926dd7d3ecbdd6543a53a306a130643250906bfa2c87f13c534049",
+      "current_sha256": "a181e6078f0949fd7373d73f282e0c3b9ed52f3d71132e46244934ec9f3577ab",
+      "classification": "第一轮 events 接口统一",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.cpp",
+      "manifest_sha256": "dcf97d5c3377204bf88ec61085b3c9790d0a74241d2bd60d8919e0d6d42a083d",
+      "current_sha256": "e04ee3bf7f2a063b0b8471b0b242e0af79e187407dc57d204df021f5497d88f0",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/p03_logger_runtime_test.pro",
+      "manifest_sha256": "ab37adf6a2a3ab1ade1295237e9827b493609d8d6a11307e4731d69f6af555e4",
+      "current_sha256": "f0de968f610213e7166974a2fb388178d15063da9b8897baf99aa0b8172664f3",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/slot_system_ui.pro",
+      "manifest_sha256": "49a8219b4671f144ae5e3dce35f812390893fe565d4f8b132967400e2da831f9",
+      "current_sha256": "1ec1286f257a4669ee4d7de1572dc59947e17197a4c25e2500f5c058c3a992a1",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/02_siteb_usw3_candidate/slot_system_ui/test_p03_schema.py",
+      "manifest_sha256": "9ef4f6ad02958a1a73623f02f38c51f729bda08820cfa900b1f676240ff4324c",
+      "current_sha256": "6c358a81834b090ab4916650d042dd9b89b3aa588c61b282b08cb82390f0dc26",
+      "classification": "第一轮 events 接口统一",
+      "chain_verified": true
+    },
+    {
+      "path": "02_upper_host_pc/README.md",
+      "manifest_sha256": "ef52f24c45d22dfa4125052e33008f76e19414f5bfbb155458f20223d6ac77e4",
+      "current_sha256": "7cdf1dc2aab5c3f2749bbe94f1806716b349c919c9d8546e7d284f3ac98b668f",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/01_exl1_entrypoints/README.md",
+      "manifest_sha256": "4aa0a548ce1d208e41d4f213580c5b53a1bb46ef65b7c01031b439e02ac5ac0d",
+      "current_sha256": "3028ea4ee50b8266fe4ce6071fc6985ec6f032cd8961fdddfc862afd7e19fcdb",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/check_siteb_session.py",
+      "manifest_sha256": "e8c2598b1f9419566e3eaafc68ba3a9ed9009f30d94146c8575457bf67c81422",
+      "current_sha256": "5523ef2482f628885a75a16212da508f3ed451dd585f8fc57390001c5033dab5",
+      "classification": "第一轮 events 接口统一",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/03_gen3_exp1_log_auditor/02_siteb_usw3_transition/tools/run_validation.py",
+      "manifest_sha256": "1db215548b0e6459540d873359e41b1017bd5272d6b8b46c07f46b53abcd4855",
+      "current_sha256": "cf75b7cd66ab3ab549545685e2a14d1bbe905e715c218b102fd42599b3b6b73e",
+      "classification": "第一轮 events 接口统一",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/README.md",
+      "manifest_sha256": "7f0dcbcc8f60d5384689b033f8a0eb7f5b486ff90cc417b9e653d2174b75505c",
+      "current_sha256": "3fa59d0d43277505aaf775e98031fa1d7fd9fbce004f9fed234ca5f5eeb50c7a",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/evaluate.py",
+      "manifest_sha256": "84a2d5497e05145dace3dcb25b847c3813319dcf0de9fc28ff395739135da331",
+      "current_sha256": "27ea12aa545a7d3b443bcaf71f2dd5a368e08695ad496dceb51bbc9a7e9a2420",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/replay.py",
+      "manifest_sha256": "5ffefceaa16d4f67742c8cac51db452dfa8734c5c07332cb4cd2cc6c975f92d2",
+      "current_sha256": "2cc0a1059ee139328cb0829084f8f177f651cce26f834eef1b8ca432339fe046",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/run_session.py",
+      "manifest_sha256": "a40caed2ae727e4d83eefb54330e30d10a4cd9e0b0a0b03660bb88f35da8f263",
+      "current_sha256": "9b8abe52e0a953b76b4956d8165495aebb0124993f92952b18796b40ee71ceb3",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/run_synthetic_benchmark.py",
+      "manifest_sha256": "ef25aacad5636aebbe08beea67ada40021b0176c27a82687394dafd003112ff0",
+      "current_sha256": "1b9f13ce2ae344d652aff7de8606156b8649d271a51df87114709dcf35aea1c3",
+      "classification": "第一轮 events 接口统一",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_evaluate.py",
+      "manifest_sha256": "0fce5a211ea5a3c1a9402f6594ec07d0a756bdd23cb53088a84a81d118b5183c",
+      "current_sha256": "eae972688cb0b0db549d67c4ab094f131028be393b017c146b0560b9537aff94",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/tests/test_run_session.py",
+      "manifest_sha256": "448b576755718955f5ecbe354d4a2bc588452a16ffcb35163f0f1aed220a92af",
+      "current_sha256": "4312ce0a2f90d530791bfec7a042414ee8328035a02b8478d9dfbd2d4a7dd753",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical/watchdog_delivery_report.md",
+      "manifest_sha256": "17888140752826af9a32551f82d160ec7b417adeb3f56a56a27b3a56070e5367",
+      "current_sha256": "2d68b699226b3e1c2448702e40f09cc6d175c14f30a1b676f217e7ee9c35d5e4",
+      "classification": "第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    },
+    {
+      "path": "04_data_and_schemas/01_schemas_and_protocols/README.md",
+      "manifest_sha256": "bc62bd3759a1c4b14b40b7b88e04f96b2f5e69f4241356a581024a330f70ee6b",
+      "current_sha256": "b1fa74811bd05fe775c9042be3c01fbcfc5c689e5f366633229191e0684a016b",
+      "classification": "第一轮 events 接口统一 → 第二轮 Qt 原生导出/五类事件/分轮评价",
+      "chain_verified": true
+    }
+  ],
+  "unexplained": []
+}

@@ -1,0 +1,12 @@
+{
+  "status": "FINAL_STRUCTURE_CHECK_FAILED_AFTER_TESTS_PASSED",
+  "command_exit_code": 2,
+  "gen4_pytest": "176 passed in 19.69s",
+  "organizer_pytest": "26 passed in 0.03s",
+  "run_session_help": "PASS",
+  "exp1_decoder_help": "PASS",
+  "error": "Intact project tree structure changed: 03_algo_python/04_gen4_v1_hierarchical_mst/v1_hierarchical",
+  "cause": "Explicitly added workspace_paths.py was not distinguished from unauthorized intact-tree additions",
+  "resolution": "Allow only the two explicit new Gen3/4 path/entry Python files; retain strict original path-set and type checks for firmware and archives; verify structure before tests as well as after",
+  "final_acceptance": "See phase2_completion.json after full rerun"
+}

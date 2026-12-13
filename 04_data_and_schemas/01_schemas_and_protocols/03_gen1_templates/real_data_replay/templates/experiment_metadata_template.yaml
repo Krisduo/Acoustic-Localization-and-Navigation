@@ -1,0 +1,25 @@
+experiment_id: 202607xx_static_single_anchor
+date: 2026-07-xx
+operator: your_name
+location: greenhouse_or_lab_name
+room_dim:
+  length_m: 30.0
+  width_m: 20.0
+  height_m: 3.5
+anchor_layout: four_corners
+robot_platform: static_tripod_or_cart
+acoustic_hardware_version: ring9_proto_v1
+sampling_rate: 192000
+chirp_band:
+  f_low_hz: 23000
+  f_high_hz: 27000
+temperature_c: 25.0
+humidity_percent: 60.0
+fan_state: off
+pump_state: off
+obstacle_state: LOS
+truth_system: total_station
+truth_rate_hz: 1.0
+acoustic_rate_hz: 10.0
+notes: >
+  Static single-anchor ranging test. Record whether coordinates refer to acoustic centers.
