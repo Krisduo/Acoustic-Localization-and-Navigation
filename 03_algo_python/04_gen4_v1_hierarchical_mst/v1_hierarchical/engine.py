@@ -10,6 +10,10 @@ from .solver import directions, geometry_matrix, lambda_min_2x2, solve
 from .watchdog import DeadlockWatchdog
 
 
+ISOLATION_METHODS = ('H_hard', 'H2')
+PRIOR_MODES = ('gen4_prior', 'pure_snapshot')
+
+
 @dataclass
 class AnchorState:
     boot_id: int | None = None
@@ -59,10 +63,13 @@ class AnchorState:
 
 
 class RangeEngine:
-    def __init__(self, method: str, config: dict):
-        if method not in METHODS:
+    def __init__(self, method: str, config: dict, *, prior_mode: str = 'gen4_prior'):
+        if method not in METHODS and method != 'H_hard':
             raise ValueError(method)
+        if prior_mode not in PRIOR_MODES:
+            raise ValueError(f'Unknown prior_mode: {prior_mode}')
         self.method = method
+        self.prior_mode = prior_mode
         self.config = config
         self.anchors = {key: np.asarray(value['xy_m'], dtype=float) for key, value in config['anchors'].items()}
         self.states = {key: AnchorState() for key in self.anchors}
@@ -71,7 +78,12 @@ class RangeEngine:
         self.posterior_xy = None
         self.posterior_covariance = None
         self.time = None
-        self.watchdog = DeadlockWatchdog(config, self.anchors) if method == 'H2' else None
+        self.watchdog = DeadlockWatchdog(config, self.anchors) if method in ISOLATION_METHODS else None
+        self.regular_recoveries: set[str] = set()
+        self.isolation_requests: tuple[str, ...] = ()
+
+    def _apply_selection(self, selected):
+        """Offline experiment subclasses may adjust the selected factors in place."""
 
     def _innovation(self, anchor, value, xy, covariance):
         unit, distance = directions(xy, np.asarray([self.anchors[anchor]]))
@@ -100,6 +112,10 @@ class RangeEngine:
         keys = [a for a in candidates if a != target and self.states[a].state == 'NORMAL' and self.states[a].h_eff >= h['recovery_min_health']]
         if len(keys) < self.config['geometry']['min_recovery_anchors']:
             return None
+        return self._observation_reference(keys, candidates)
+
+    def _observation_reference(self, keys, candidates):
+        """Fit only the supplied factors and check the normalized observation information."""
         coordinates = np.asarray([self.anchors[a] for a in keys])
         sigma2 = self.config['measurement']['sigma0_m'] ** 2
         result = solve(coordinates, np.asarray([candidates[a].range_m for a in keys]), np.asarray([sigma2 / self.states[a].h_eff for a in keys]), np.mean(coordinates, axis=0), self.config['solver'])
@@ -109,6 +125,8 @@ class RangeEngine:
 
     def step(self, attempt: Attempt) -> tuple[dict, list[dict]]:
         cfg, h = self.config, self.config['health']
+        self.regular_recoveries.clear()
+        self.isolation_requests = ()
         t = attempt.timestamp_s
         if not math.isfinite(t) or (self.time is not None and t < self.time):
             raise ValueError('Attempt timestamps must be finite and nondecreasing')
@@ -176,7 +194,7 @@ class RangeEngine:
             innovation = self._innovation(anchor, measurement.range_m, prior_xy, prior_cov) if has_position else math.nan
             diagnostic['nu_norm'] = innovation
             candidates[anchor] = measurement
-            if self.method in {'H1', 'H2'} and has_position:
+            if (self.method == 'H1' or self.method in ISOLATION_METHODS) and has_position:
                 self._level_one(state, innovation)
                 if state.state not in {'ISOLATED', 'PROBATION'}:
                     state.state = 'DEGRADED' if state.health < h['degraded_below'] else 'NORMAL'
@@ -195,7 +213,11 @@ class RangeEngine:
                 state.health = state.h_eff = 1.0
 
         selected = {a: m for a, m in candidates.items() if self.states[a].state != 'ISOLATED'}
-        if self.method == 'H2' and has_position:
+        minimum = cfg['geometry']['min_tracking_anchors'] if has_position else cfg['geometry']['min_cold_anchors']
+        snapshot = self.prior_mode == 'pure_snapshot'
+        if snapshot:
+            minimum = max(3, minimum)
+        if self.method in ISOLATION_METHODS and has_position:
             # Recovery solves have neither the target factor nor its contaminated prior.
             recovery = {}
             for anchor in candidates:
@@ -224,18 +246,27 @@ class RangeEngine:
                     selected[anchor] = candidates[anchor]
                     if state.probation_m >= h['k_hold']:
                         state.state = 'NORMAL'
+                        self.regular_recoveries.add(anchor)
                 else:
                     selected.pop(anchor, None)
 
             requests = [a for a in selected if a not in recovery and (max(self.states[a].c_plus, self.states[a].c_minus) > h['h_iso'] or self.states[a].n_bad >= h['k_iso'])]
             requests.sort(key=lambda a: (-max(self.states[a].c_plus, self.states[a].c_minus), a))
+            self.isolation_requests = tuple(requests)
             # A later guarded request falls to H_min, so earlier decisions must use that final floor.
             for anchor in requests:
                 self.states[anchor].h_eff = h['h_min']
             for anchor in requests:
                 remaining = [a for a in selected if a != anchor]
                 state = self.states[anchor]
-                if len(remaining) >= cfg['geometry']['min_tracking_anchors'] and self._geometry(remaining, prior_xy) >= cfg['geometry']['lambda_crit']:
+                isolate = self.method == 'H_hard'
+                if not isolate and len(remaining) >= minimum:
+                    # Snapshot geometry must not depend on the prior or the rejected factor.
+                    if snapshot:
+                        isolate = self._observation_reference(remaining, selected) is not None
+                    else:
+                        isolate = self._geometry(remaining, prior_xy) >= cfg['geometry']['lambda_crit']
+                if isolate:
                     state.state = 'ISOLATED'
                     state.recovery_good = state.probation_m = 0
                     selected.pop(anchor)
@@ -247,23 +278,31 @@ class RangeEngine:
         for anchor in list(selected):
             if self.states[anchor].state == 'ISOLATED':
                 selected.pop(anchor)
+        self._apply_selection(selected)
         keys = list(selected)
-        minimum = cfg['geometry']['min_tracking_anchors'] if has_position else cfg['geometry']['min_cold_anchors']
-        weakest = self._geometry(keys, prior_xy)
-        candidate_weakest = weakest
+        # In snapshot mode the prior is only an initial guess. Check geometry at
+        # the current fit before and after applying any residual-based weights.
+        candidate_weakest = 0.0 if snapshot else self._geometry(keys, prior_xy)
         reason, result = 'insufficient_absolute_constraints', None
-        if len(keys) >= minimum and weakest >= cfg['geometry']['lambda_crit']:
+        if len(keys) >= minimum and (snapshot or candidate_weakest >= cfg['geometry']['lambda_crit']):
             for anchor in keys:
                 diagnostics[anchor]['submitted'] = True
             coordinates = np.asarray([self.anchors[a] for a in keys])
             variances = np.asarray([sigma2 / self.states[a].h_eff for a in keys])
-            result = solve(coordinates, np.asarray([selected[a].range_m for a in keys]), variances, prior_xy, cfg['solver'], prior_xy=prior_xy, prior_covariance=prior_cov, huber=self.method == 'B1a')
+            prior = {} if snapshot else dict(prior_xy=prior_xy, prior_covariance=prior_cov)
+            result = solve(coordinates, np.asarray([selected[a].range_m for a in keys]), variances,
+                           prior_xy, cfg['solver'], huber=self.method == 'B1a', **prior)
             reason = result.reason
+            if snapshot:
+                candidate_weakest = self._geometry(keys, result.xy)
             if self.method == 'B1a':
                 for anchor, weight in zip(keys, result.weights):
                     self.states[anchor].health = self.states[anchor].h_eff = float(weight * sigma2)
             weakest = self._geometry(keys, result.xy)
-            if weakest < cfg['geometry']['lambda_crit']:
+            if snapshot and np.count_nonzero(np.isfinite(result.weights) & (result.weights > 0)) < minimum:
+                result.valid = False
+                reason = 'insufficient_absolute_constraints'
+            elif weakest < cfg['geometry']['lambda_crit']:
                 result.valid = False
                 reason = 'final_geometry_degraded'
         if result is not None and result.valid:

@@ -1,0 +1,32 @@
+# 演示模板，对应仓库 01_gen4_stage_a 合成夹具。正式试验请预先固定以下参数。
+session_id: test
+prior_mode: pure_snapshot
+layout_id: demo
+layouts:
+  demo:
+    corridor_direction_xy: [1, 0]
+    # 可另行提供 anchors_xyz_m，按 BS1 ... BS4 给定实测 [x, y, z] 米。
+    # 默认采用原冻结四站坐标。Stage A 的 dxy_m 已经是水平距。
+  rotated:
+    corridor_direction_xy: [0, 1]
+tolerance_m: 0.30
+# 设为 true 时必须传入独立事件清单。无故障轮也需提供空表头。
+events_exhaustive: false
+min_available_anchors: 3
+severe_event_types: [POWER_OFF, STOP_TX]
+bias_threshold_m: 0.20
+min_bias_samples: 3
+max_sample_gap_s: 1.2
+min_dropout_s: 2.0
+trials:
+  - trial_id: T1
+    round_id: R1
+    condition: demo
+    start_s: -0.02
+    end_s: 1.0
+    # 可选独立静态参考水平距离。缺基准时不能确认为持续偏差。
+    # reference_ranges_m: {BS1: 6.168, BS2: 6.232, BS3: 5.831, BS4: 5.762}
+# 未提供独立计划时只报 recorded_only。示例格式如下，正式使用时请填全。
+# schedule:
+#   - {attempt_id: "7:1", timestamp_s: 0.05}
+#   - {attempt_id: "7:2", timestamp_s: 0.15}
